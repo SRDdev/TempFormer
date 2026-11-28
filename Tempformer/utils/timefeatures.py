@@ -142,7 +142,7 @@ class WeekOfYear(TimeFeature):
         Returns:
         - np.ndarray: Extracted week of year feature.
         """
-        return (index.week - 1) / 52.0 - 0.5
+        return (index.isocalendar().week.to_numpy() - 1) / 52.0 - 0.5
 
 def time_features_from_frequency_str(freq_str: str) -> List[TimeFeature]:
     """
