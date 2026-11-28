@@ -28,7 +28,7 @@ from Tempformer.utils.tools import StandardScaler
 from scripts.download_ndbc_sst import fetch_ndbc_year
 
 
-def find_checkpoint(buoy: str, pred_len: int, model_name: str = 'tempformerv2', attn: str = None, explicit_path: str = None) -> str:
+def find_checkpoint(buoy: str, pred_len: int, model: str = 'tempformerv2', attn: str = None, explicit_path: str = None) -> str:
     if explicit_path:
         if not os.path.exists(explicit_path):
             raise FileNotFoundError(f'Checkpoint not found: {explicit_path}')
@@ -37,18 +37,18 @@ def find_checkpoint(buoy: str, pred_len: int, model_name: str = 'tempformerv2', 
     if attn:
         pattern = os.path.join(
             'tempformer_checkpoints',
-            f'{model_name}_*_pl{pred_len}_*at{attn}_*buoy{buoy}',
+            f'{model}_*_pl{pred_len}_*at{attn}_*buoy{buoy}',
             'checkpoint.pth',
         )
         matches = sorted(glob.glob(pattern))
     else:
         matches = []
     if not matches:
-        pattern_any = os.path.join('tempformer_checkpoints', f'{model_name}_*_pl{pred_len}_*buoy{buoy}', 'checkpoint.pth')
+        pattern_any = os.path.join('tempformer_checkpoints', f'{model}_*_pl{pred_len}_*buoy{buoy}', 'checkpoint.pth')
         matches = sorted(glob.glob(pattern_any))
     if not matches:
         raise FileNotFoundError(
-            f'No checkpoint found for model={model_name}, buoy={buoy}, pred_len={pred_len} under ./tempformer_checkpoints/. '
+            f'No checkpoint found for model={model}, buoy={buoy}, pred_len={pred_len} under ./tempformer_checkpoints/. '
             f'Pass --checkpoint explicitly.'
         )
     return matches[0]
@@ -93,7 +93,7 @@ def fetch_latest_year_hourly(buoy: str, year: int) -> pd.DataFrame:
 
 def build_model_from_args(args, device):
     if args.model == 'tempformerv2':
-        return TempformerV2(
+        model = TempformerV2(
             enc_in=args.enc_in,
             c_out=args.c_out,
             seq_len=args.seq_len,
@@ -108,6 +108,7 @@ def build_model_from_args(args, device):
             freq=args.freq,
             embed=args.embed,
         ).float().to(device)
+        return model
 
     model_dict = {'tempformer': Tempformer, 'tempformerstack': TempformerStack}
     e_layers = args.e_layers if args.model == 'tempformer' else args.s_layers
@@ -193,12 +194,18 @@ def evaluate_realtime(args, model, scaler, max_val, df_hourly, device, batch_siz
 
 def main():
     parser = argparse.ArgumentParser(description='Real-time / Latest-Year TempFormer Inference & Accuracy Check')
-    parser.add_argument('--model', type=str, default='tempformerv2', choices=['tempformer', 'tempformerv2'])
+    parser.add_argument('--model', type=str, default='tempformerv2', choices=['tempformerv2', 'tempformer'],
+                        help='Model architecture (tempformerv2 or tempformer)')
     parser.add_argument('--buoy', type=str, default='41013', help='NDBC buoy ID')
     parser.add_argument('--year', type=int, default=2025, help='Latest year to fetch from NDBC for evaluation')
     parser.add_argument('--pred_len', type=int, default=72, help='Forecast horizon in hours')
     parser.add_argument('--seq_len', type=int, default=0, help='Lookback length in hours (default: 2 * pred_len)')
     parser.add_argument('--attn', type=str, default=None, choices=['prob', 'full', 'sdpa'])
+    parser.add_argument('--d_model', type=int, default=None)
+    parser.add_argument('--n_heads', type=int, default=None)
+    parser.add_argument('--e_layers', type=int, default=None)
+    parser.add_argument('--d_layers', type=int, default=None)
+    parser.add_argument('--d_ff', type=int, default=None)
     parser.add_argument('--stride', type=int, default=6, help='Sliding window stride in hours (1 = every hour)')
     parser.add_argument('--checkpoint', type=str, default=None, help='Explicit path to checkpoint.pth')
     args_cli = parser.parse_args()
@@ -214,8 +221,10 @@ def main():
         pred=args_cli.pred_len,
         buoy=args_cli.buoy,
     )
-    if args_cli.attn is not None:
-        args.attn = args_cli.attn
+    for key in ('attn', 'd_model', 'n_heads', 'e_layers', 'd_layers', 'd_ff'):
+        val = getattr(args_cli, key)
+        if val is not None:
+            setattr(args, key, val)
 
     device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
     print(f'Running inference on: {device}')
@@ -231,7 +240,7 @@ def main():
     corr = float(CORR(preds.reshape(-1, 1), trues.reshape(-1, 1)))
 
     print('\n=== Real-Time / Latest-Year Accuracy (degC) ===')
-    print(f'Buoy: {args_cli.buoy} | Year: {args_cli.year} | Horizon: {args_cli.pred_len}hr | Windows: {len(preds)}')
+    print(f'Model: {args_cli.model} | Buoy: {args_cli.buoy} | Year: {args_cli.year} | Horizon: {args_cli.pred_len}hr | Windows: {len(preds)}')
     print(f'MAE : {mae:.4f} degC')
     print(f'RMSE: {rmse:.4f} degC')
     print(f'MSE : {mse:.4f}')
@@ -239,8 +248,9 @@ def main():
     print(f'CORR: {corr:.4f}')
 
     os.makedirs('results', exist_ok=True)
-    summary_path = f'results/realtime_{args_cli.buoy}_{args_cli.year}_{args_cli.pred_len}hr.csv'
+    summary_path = f'results/realtime_{args_cli.model}_{args_cli.buoy}_{args_cli.year}_{args_cli.pred_len}hr.csv'
     pd.DataFrame([{
+        'model': args_cli.model,
         'buoy': args_cli.buoy,
         'year': args_cli.year,
         'pred_len_hr': args_cli.pred_len,
@@ -261,14 +271,14 @@ def main():
 
     plt.figure(figsize=(14, 5))
     plt.plot(y_true, label='Ground-Truth (Latest)', color='k')
-    plt.plot(y_pred, label='TempFormer Forecast', color='r')
+    plt.plot(y_pred, label=f'{args_cli.model} Forecast', color='r')
     plt.ylim(y_min, y_max)
     plt.ylabel('Sea Surface Temp (°C)')
     plt.xlabel('Forecast Hour')
-    plt.title(f'TempFormer Real-Time Test — Buoy {args_cli.buoy} ({args_cli.year}, {args_cli.pred_len}hr) | RMSE={rmse:.2f}°C')
+    plt.title(f'{args_cli.model} Real-Time Test — Buoy {args_cli.buoy} ({args_cli.year}, {args_cli.pred_len}hr) | RMSE={rmse:.2f}°C')
     plt.legend()
     plt.grid()
-    plot_path = f'results/realtime_{args_cli.buoy}_{args_cli.year}_{args_cli.pred_len}hr.png'
+    plot_path = f'results/realtime_{args_cli.model}_{args_cli.buoy}_{args_cli.year}_{args_cli.pred_len}hr.png'
     plt.savefig(plot_path, bbox_inches='tight')
     plt.close()
     print(f'Saved metrics to {summary_path} and plot to {plot_path}')
