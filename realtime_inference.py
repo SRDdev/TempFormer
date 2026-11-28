@@ -19,33 +19,36 @@ import pandas as pd
 import torch
 import matplotlib.pyplot as plt
 
-from Tempformer.config import TempformerConfig
+from Tempformer.config import TempformerConfig, TempformerV2Config
 from Tempformer.models.model import Tempformer, TempformerStack
+from Tempformer.models.v2 import TempformerV2
 from Tempformer.utils.metrics import metric, CORR
 from Tempformer.utils.timefeatures import time_features
 from Tempformer.utils.tools import StandardScaler
 from scripts.download_ndbc_sst import fetch_ndbc_year
 
 
-def find_checkpoint(buoy: str, pred_len: int, attn: str = 'prob', explicit_path: str = None) -> str:
+def find_checkpoint(buoy: str, pred_len: int, model_name: str = 'tempformerv2', attn: str = None, explicit_path: str = None) -> str:
     if explicit_path:
         if not os.path.exists(explicit_path):
             raise FileNotFoundError(f'Checkpoint not found: {explicit_path}')
         return explicit_path
 
-    pattern = os.path.join(
-        'tempformer_checkpoints',
-        f'*_pl{pred_len}_*at{attn}_*buoy{buoy}',
-        'checkpoint.pth',
-    )
-    matches = sorted(glob.glob(pattern))
+    if attn:
+        pattern = os.path.join(
+            'tempformer_checkpoints',
+            f'{model_name}_*_pl{pred_len}_*at{attn}_*buoy{buoy}',
+            'checkpoint.pth',
+        )
+        matches = sorted(glob.glob(pattern))
+    else:
+        matches = []
     if not matches:
-        # Fallback: any checkpoint matching buoy and pred_len
-        pattern_any = os.path.join('tempformer_checkpoints', f'*_pl{pred_len}_*buoy{buoy}', 'checkpoint.pth')
+        pattern_any = os.path.join('tempformer_checkpoints', f'{model_name}_*_pl{pred_len}_*buoy{buoy}', 'checkpoint.pth')
         matches = sorted(glob.glob(pattern_any))
     if not matches:
         raise FileNotFoundError(
-            f'No checkpoint found for buoy={buoy}, pred_len={pred_len} under ./tempformer_checkpoints/. '
+            f'No checkpoint found for model={model_name}, buoy={buoy}, pred_len={pred_len} under ./tempformer_checkpoints/. '
             f'Pass --checkpoint explicitly.'
         )
     return matches[0]
@@ -89,6 +92,23 @@ def fetch_latest_year_hourly(buoy: str, year: int) -> pd.DataFrame:
 
 
 def build_model_from_args(args, device):
+    if args.model == 'tempformerv2':
+        return TempformerV2(
+            enc_in=args.enc_in,
+            c_out=args.c_out,
+            seq_len=args.seq_len,
+            out_len=args.pred_len,
+            d_model=args.d_model,
+            n_heads=args.n_heads,
+            e_layers=args.e_layers,
+            d_ff=args.d_ff,
+            dropout=args.dropout,
+            patch_len=getattr(args, 'patch_len', 16),
+            stride=getattr(args, 'stride', 8),
+            freq=args.freq,
+            embed=args.embed,
+        ).float().to(device)
+
     model_dict = {'tempformer': Tempformer, 'tempformerstack': TempformerStack}
     e_layers = args.e_layers if args.model == 'tempformer' else args.s_layers
     model = model_dict[args.model](
@@ -173,34 +193,29 @@ def evaluate_realtime(args, model, scaler, max_val, df_hourly, device, batch_siz
 
 def main():
     parser = argparse.ArgumentParser(description='Real-time / Latest-Year TempFormer Inference & Accuracy Check')
+    parser.add_argument('--model', type=str, default='tempformerv2', choices=['tempformer', 'tempformerv2'])
     parser.add_argument('--buoy', type=str, default='41013', help='NDBC buoy ID')
     parser.add_argument('--year', type=int, default=2025, help='Latest year to fetch from NDBC for evaluation')
     parser.add_argument('--pred_len', type=int, default=72, help='Forecast horizon in hours')
-    parser.add_argument('--attn', type=str, default='prob', choices=['prob', 'full'])
-    parser.add_argument('--d_model', type=int, default=512)
-    parser.add_argument('--n_heads', type=int, default=16)
-    parser.add_argument('--e_layers', type=int, default=6)
-    parser.add_argument('--d_layers', type=int, default=2)
-    parser.add_argument('--d_ff', type=int, default=1024)
+    parser.add_argument('--seq_len', type=int, default=0, help='Lookback length in hours (default: 2 * pred_len)')
+    parser.add_argument('--attn', type=str, default=None, choices=['prob', 'full', 'sdpa'])
     parser.add_argument('--stride', type=int, default=6, help='Sliding window stride in hours (1 = every hour)')
     parser.add_argument('--checkpoint', type=str, default=None, help='Explicit path to checkpoint.pth')
     args_cli = parser.parse_args()
 
-    ckpt_path = find_checkpoint(args_cli.buoy, args_cli.pred_len, args_cli.attn, args_cli.checkpoint)
+    ckpt_path = find_checkpoint(args_cli.buoy, args_cli.pred_len, args_cli.model, args_cli.attn, args_cli.checkpoint)
     print(f'Using checkpoint: {ckpt_path}')
 
-    args = TempformerConfig(
-        sequence=int(args_cli.pred_len * 2),
+    seq_len = args_cli.seq_len if args_cli.seq_len > 0 else int(args_cli.pred_len * 2)
+    config_fn = TempformerV2Config if args_cli.model == 'tempformerv2' else TempformerConfig
+    args = config_fn(
+        sequence=seq_len,
         label=args_cli.pred_len,
         pred=args_cli.pred_len,
         buoy=args_cli.buoy,
     )
-    args.attn = args_cli.attn
-    args.d_model = args_cli.d_model
-    args.n_heads = args_cli.n_heads
-    args.e_layers = args_cli.e_layers
-    args.d_layers = args_cli.d_layers
-    args.d_ff = args_cli.d_ff
+    if args_cli.attn is not None:
+        args.attn = args_cli.attn
 
     device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
     print(f'Running inference on: {device}')
