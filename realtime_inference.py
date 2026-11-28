@@ -264,11 +264,11 @@ def main():
         'checkpoint': ckpt_path,
     }]).to_csv(summary_path, index=False)
 
-    # Plot the most recent forecast window
+    # Plot the most recent forecast window (full 0-to-max Y-axis range)
     y_true = trues[-1, :, 0]
     y_pred = preds[-1, :, 0]
-    y_min = float(min(y_true.min(), y_pred.min())) - 1.0
-    y_max = float(max(y_true.max(), y_pred.max())) + 1.0
+    y_min = 0.0
+    y_max = float(max(max_val, y_true.max(), y_pred.max())) + 1.0
 
     plt.figure(figsize=(14, 5))
     plt.plot(y_true, label='Ground-Truth (Latest)', color='k')
