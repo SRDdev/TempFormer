@@ -26,8 +26,8 @@ def CORR(pred, true):
     Returns:
     - float: Pearson correlation coefficient.
     """
-    u = ((true - true.mean(0)) * (pred - pred.mean(0))).sum(0) 
-    d = np.sqrt(((true - true.mean(0))**2 * (pred - pred.mean(0))**2).sum(0))
+    u = ((true - true.mean(0)) * (pred - pred.mean(0))).sum(0)
+    d = np.sqrt(((true - true.mean(0))**2).sum(0) * ((pred - pred.mean(0))**2).sum(0))
     return (u / d).mean(-1)
 
 def MAE(pred, true):
