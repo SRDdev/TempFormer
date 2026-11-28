@@ -1,2 +1,2 @@
 model,buoy,year,pred_len_hr,windows,mae_degC,rmse_degC,mse,mape,corr,checkpoint
-tempformerv2,41013,2025,24,1449,0.444,0.7549,0.5699,0.0229,0.9848,./tempformerv2_checkpoints/tempformerv2_custom_ftS_sl48_ll24_pl24_dm128_nh4_el3_dl0_df256_atsdpa_fc10_ebtimeF_dtFalse_mxFalse_v2_0_buoy41013/checkpoint.pth
+tempformerv2,41013,2025,24,1449,0.4143,0.7354,0.5408,0.0214,0.9855,./tempformerv2_checkpoints/tempformerv2_custom_ftS_sl48_ll24_pl24_dm128_nh4_el3_dl0_df256_atsdpa_fc10_ebtimeF_dtFalse_mxFalse_v2_0_buoy41013/checkpoint.pth
