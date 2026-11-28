@@ -18,7 +18,7 @@ def main():
     parser.add_argument('--pred_len', type=int, default=72, help='Prediction horizon in hours (24, 48, 72, 96)')
     parser.add_argument('--seq_len', type=int, default=0, help='Lookback length in hours (default: 2 * pred_len)')
     parser.add_argument('--epochs', type=int, default=10, help='Number of training epochs')
-    parser.add_argument('--loss', type=str, default=None, choices=['mse', 'mae', 'huber'], help='Loss function')
+    parser.add_argument('--loss', type=str, default=None, choices=['mse', 'mae', 'huber', 'huber_slope'], help='Loss function')
     parser.add_argument('--lr', type=float, default=None, help='Learning rate')
     parser.add_argument('--use_wandb', action='store_true', help='Enable online WandB logging')
     args_cli = parser.parse_args()

@@ -83,7 +83,8 @@ def TempformerV2Config(sequence=int(72 * 2), label=72, pred=72, lag_values=0, bu
     args.e_layers = 3
     args.d_layers = 0
     args.d_ff = 256
-    args.dropout = 0.1
+    args.dropout = 0.15
+    args.head_dropout = 0.25
     args.patch_len = 16
     args.stride = 8
     args.attn = 'sdpa'
@@ -108,17 +109,17 @@ def TempformerV2Config(sequence=int(72 * 2), label=72, pred=72, lag_values=0, bu
     args.inverse = True
     args.do_predict = True
     args.batch_size = 32
-    args.learning_rate = 0.0005
+    args.learning_rate = 0.0002
     args.optimizer = 'adamw'
-    args.weight_decay = 1e-4
-    args.loss = 'huber'
-    args.lradj = 'type1'
+    args.weight_decay = 0.01
+    args.loss = 'huber_slope'
+    args.lradj = 'cosine'
 
     args.use_amp = False
     args.num_workers = 0
     args.itr = 1
     args.train_epochs = 10
-    args.patience = 3
+    args.patience = 4
     args.des = 'v2'
     args.use_gpu = True if torch.cuda.is_available() else False
     args.gpu = 0

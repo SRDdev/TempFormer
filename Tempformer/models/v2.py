@@ -4,48 +4,40 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
-class RevIN(nn.Module):
-    """Reversible Instance Normalization (Kim et al., ICLR 2022)."""
+class MovingAvg(nn.Module):
+    """Centered moving average for trend-seasonal decomposition."""
 
-    def __init__(self, num_features: int, eps: float = 1e-5, affine: bool = True):
+    def __init__(self, kernel_size: int = 25):
         super().__init__()
-        self.num_features = num_features
-        self.eps = eps
-        self.affine = affine
-        if self.affine:
-            self.affine_weight = nn.Parameter(torch.ones(num_features))
-            self.affine_bias = nn.Parameter(torch.zeros(num_features))
-        self.mean = None
-        self.stdev = None
+        self.kernel_size = kernel_size
+        self.avg = nn.AvgPool1d(kernel_size=kernel_size, stride=1, padding=0)
 
-    def forward(self, x: torch.Tensor, mode: str) -> torch.Tensor:
-        if mode == 'norm':
-            self._get_statistics(x)
-            x = self._normalize(x)
-        elif mode == 'denorm':
-            x = self._denormalize(x)
-        else:
-            raise ValueError(f"Unsupported RevIN mode: {mode}")
-        return x
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # x: (B, L, C)
+        pad_left = (self.kernel_size - 1) // 2
+        pad_right = self.kernel_size - 1 - pad_left
+        front = x[:, :1, :].repeat(1, pad_left, 1)
+        end = x[:, -1:, :].repeat(1, pad_right, 1)
+        x_padded = torch.cat([front, x, end], dim=1)
+        return self.avg(x_padded.permute(0, 2, 1)).permute(0, 2, 1)
 
-    def _get_statistics(self, x: torch.Tensor):
-        dim2reduce = tuple(range(1, x.ndim - 1))
-        self.mean = torch.mean(x, dim=dim2reduce, keepdim=True).detach()
-        self.stdev = torch.sqrt(
-            torch.var(x, dim=dim2reduce, keepdim=True, unbiased=False) + self.eps
-        ).detach()
 
-    def _normalize(self, x: torch.Tensor) -> torch.Tensor:
-        x = (x - self.mean) / self.stdev
-        if self.affine:
-            x = x * self.affine_weight + self.affine_bias
-        return x
+class SlopeHuberLoss(nn.Module):
+    """Huber loss + first-difference (dT/dt) slope loss to preserve diurnal peaks."""
 
-    def _denormalize(self, x: torch.Tensor) -> torch.Tensor:
-        if self.affine:
-            x = (x - self.affine_bias) / (self.affine_weight + self.eps * self.eps)
-        x = x * self.stdev + self.mean
-        return x
+    def __init__(self, beta: float = 0.02, slope_weight: float = 0.5):
+        super().__init__()
+        self.huber = nn.SmoothL1Loss(beta=beta)
+        self.slope_weight = slope_weight
+
+    def forward(self, pred: torch.Tensor, true: torch.Tensor) -> torch.Tensor:
+        point_loss = self.huber(pred, true)
+        if pred.shape[1] > 1 and self.slope_weight > 0:
+            pred_diff = pred[:, 1:, :] - pred[:, :-1, :]
+            true_diff = true[:, 1:, :] - true[:, :-1, :]
+            slope_loss = F.l1_loss(pred_diff, true_diff)
+            return point_loss + self.slope_weight * slope_loss
+        return point_loss
 
 
 class RMSNorm(nn.Module):
@@ -98,7 +90,7 @@ class RotaryEmbedding(nn.Module):
 class SwiGLU(nn.Module):
     """SwiGLU Feed-Forward Network."""
 
-    def __init__(self, d_model: int, d_ff: int, dropout: float = 0.1):
+    def __init__(self, d_model: int, d_ff: int, dropout: float = 0.15):
         super().__init__()
         self.w_gate = nn.Linear(d_model, d_ff, bias=False)
         self.w_up = nn.Linear(d_model, d_ff, bias=False)
@@ -112,7 +104,7 @@ class SwiGLU(nn.Module):
 class ModernAttention(nn.Module):
     """Multi-head self-attention using PyTorch SDPA + RoPE."""
 
-    def __init__(self, d_model: int, n_heads: int, dropout: float = 0.1, max_seq_len: int = 512):
+    def __init__(self, d_model: int, n_heads: int, dropout: float = 0.15, max_seq_len: int = 512):
         super().__init__()
         assert d_model % n_heads == 0, "d_model must be divisible by n_heads"
         self.n_heads = n_heads
@@ -126,8 +118,8 @@ class ModernAttention(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         B, L, D = x.shape
         qkv = self.qkv_proj(x).view(B, L, 3, self.n_heads, self.head_dim)
-        q, k, v = qkv.unbind(dim=2)  # each: (B, L, H, head_dim)
-        q = q.transpose(1, 2)  # (B, H, L, head_dim)
+        q, k, v = qkv.unbind(dim=2)
+        q = q.transpose(1, 2)
         k = k.transpose(1, 2)
         v = v.transpose(1, 2)
 
@@ -146,7 +138,7 @@ class ModernAttention(nn.Module):
 class ModernEncoderLayer(nn.Module):
     """Pre-LN Transformer block with RMSNorm, SDPA+RoPE, and SwiGLU."""
 
-    def __init__(self, d_model: int, n_heads: int, d_ff: int, dropout: float = 0.1, max_seq_len: int = 512):
+    def __init__(self, d_model: int, n_heads: int, d_ff: int, dropout: float = 0.15, max_seq_len: int = 512):
         super().__init__()
         self.norm1 = RMSNorm(d_model)
         self.attn = ModernAttention(d_model, n_heads, dropout=dropout, max_seq_len=max_seq_len)
@@ -164,11 +156,10 @@ class PatchEmbedding(nn.Module):
     """Channel-independent subseries patching with optional temporal feature projection."""
 
     def __init__(self, seq_len: int, patch_len: int, stride: int, d_model: int,
-                 time_dim: int = 4, dropout: float = 0.1):
+                 time_dim: int = 4, dropout: float = 0.15):
         super().__init__()
         self.patch_len = patch_len
         self.stride = stride
-        # Replication padding at the end so every timestep is covered
         self.pad_len = stride if (seq_len - patch_len) % stride != 0 else 0
         padded_len = seq_len + self.pad_len
         self.num_patches = (padded_len - patch_len) // stride + 1
@@ -178,32 +169,20 @@ class PatchEmbedding(nn.Module):
         self.dropout = nn.Dropout(dropout)
 
     def forward(self, x: torch.Tensor, x_mark: torch.Tensor = None):
-        """
-        Args:
-            x: (B, L, C)
-            x_mark: (B, L, T) or None
-        Returns:
-            tokens: (B * C, num_patches, d_model)
-            n_vars: C
-        """
         B, L, C = x.shape
-        # (B, C, L)
         x_ch = x.permute(0, 2, 1)
         if self.pad_len > 0:
             x_ch = F.pad(x_ch, (0, self.pad_len), mode='replicate')
-        # (B, C, num_patches, patch_len)
         patches = x_ch.unfold(dimension=-1, size=self.patch_len, step=self.stride)
-        tokens = self.value_proj(patches)  # (B, C, num_patches, d_model)
+        tokens = self.value_proj(patches)
 
         if self.time_proj is not None and x_mark is not None:
-            # x_mark: (B, L, T) -> (B, T, L)
             xm = x_mark.permute(0, 2, 1)
             if self.pad_len > 0:
                 xm = F.pad(xm, (0, self.pad_len), mode='replicate')
-            # (B, T, num_patches, patch_len) -> (B, num_patches, T * patch_len)
             xm_patches = xm.unfold(dimension=-1, size=self.patch_len, step=self.stride)
             xm_patches = xm_patches.permute(0, 2, 1, 3).contiguous().view(B, self.num_patches, -1)
-            time_tokens = self.time_proj(xm_patches).unsqueeze(1)  # (B, 1, num_patches, d_model)
+            time_tokens = self.time_proj(xm_patches).unsqueeze(1)
             tokens = tokens + time_tokens
 
         tokens = tokens.reshape(B * C, self.num_patches, -1)
@@ -212,11 +191,11 @@ class PatchEmbedding(nn.Module):
 
 class TempformerV2(nn.Module):
     """
-    Modernized TempFormer architecture:
-      - RevIN (reversible instance normalization) for distribution-shift robustness
-      - Channel-independent patching (PatchTST-style) + temporal feature embedding
-      - Pre-LN Transformer encoder with RMSNorm, RoPE, SwiGLU, and PyTorch SDPA
-      - Direct flatten + linear prediction head (no autoregressive/zero-padded decoder)
+    TempformerV2.1 Architecture:
+      - Last-value anchoring (NLinear-style) + per-window std scaling (eliminates multi-day mean lag)
+      - Moving-average Trend + Seasonal decomposition (linear trend extrapolator + patch Transformer)
+      - Channel-independent patching + Pre-LN RMSNorm / RoPE / SwiGLU / SDPA encoder
+      - Regularized bottleneck head + future time-feature conditioning (x_mark_dec)
     """
 
     def __init__(
@@ -229,7 +208,8 @@ class TempformerV2(nn.Module):
         n_heads: int = 4,
         e_layers: int = 3,
         d_ff: int = 256,
-        dropout: float = 0.1,
+        dropout: float = 0.15,
+        head_dropout: float = 0.25,
         patch_len: int = 16,
         stride: int = 8,
         freq: str = 'h',
@@ -244,7 +224,11 @@ class TempformerV2(nn.Module):
         freq_map = {'h': 4, 't': 5, 's': 6, 'm': 1, 'a': 1, 'w': 2, 'd': 3, 'b': 3}
         time_dim = freq_map.get(freq, 4) if embed == 'timeF' else 0
 
-        self.revin = RevIN(enc_in, affine=True)
+        # Decomposition & trend branch
+        self.decomp = MovingAvg(kernel_size=25)
+        self.trend_head = nn.Linear(seq_len, out_len)
+
+        # Seasonal branch (Patch + Modern Transformer)
         self.patch_embed = PatchEmbedding(
             seq_len=seq_len,
             patch_len=patch_len,
@@ -266,34 +250,64 @@ class TempformerV2(nn.Module):
             for _ in range(e_layers)
         ])
         self.final_norm = RMSNorm(d_model)
-        self.head = nn.Linear(num_patches * d_model, out_len)
+
+        # Bottleneck head to prevent overfitting on longer lookbacks (e.g. sl336)
+        bottleneck_dim = 32
+        self.head_proj = nn.Linear(d_model, bottleneck_dim)
+        self.head_drop = nn.Dropout(head_dropout)
+        self.head_out = nn.Linear(num_patches * bottleneck_dim, out_len)
+
+        # Future timestamp conditioning (diurnal/seasonal phase)
+        self.future_time_head = (
+            nn.Sequential(
+                nn.Linear(time_dim, 16),
+                nn.GELU(),
+                nn.Linear(16, 1),
+            )
+            if time_dim > 0
+            else None
+        )
 
     def forward(self, x_enc, x_mark_enc=None, x_dec=None, x_mark_dec=None,
                 enc_self_mask=None, dec_self_mask=None, dec_enc_mask=None):
-        """
-        Compatible with existing TempFormer forward signature (ignores decoder inputs).
-        """
         B = x_enc.shape[0]
-        # 1. Instance normalization
-        x = self.revin(x_enc, 'norm')  # (B, L, C)
 
-        # 2. Patching (channel-independent)
-        tokens, n_vars = self.patch_embed(x, x_mark_enc)  # (B * C, N_p, d_model)
+        # 1. Last-value anchoring + per-window std scaling
+        x_last = x_enc[:, -1:, :].detach()
+        x_centered = x_enc - x_last
+        stdev = torch.sqrt(
+            torch.var(x_centered, dim=1, keepdim=True, unbiased=False) + 1e-5
+        ).detach()
+        x_norm = x_centered / stdev  # (B, L, C), anchored at 0 at t=-1
 
-        # 3. Pre-LN + RoPE + SDPA + SwiGLU encoder
+        # 2. Trend + Seasonal decomposition
+        trend = self.decomp(x_norm)
+        seasonal = x_norm - trend
+
+        # Trend extrapolation (channel-independent)
+        trend_out = self.trend_head(trend.permute(0, 2, 1)).permute(0, 2, 1)  # (B, pred_len, C)
+
+        # 3. Seasonal Patch + Modern Transformer Encoder
+        tokens, n_vars = self.patch_embed(seasonal, x_mark_enc)  # (B * C, N_p, d_model)
         for layer in self.encoder_layers:
             tokens = layer(tokens)
         tokens = self.final_norm(tokens)
 
-        # 4. Direct flatten + linear projection
-        tokens = tokens.reshape(B, n_vars, -1)  # (B, C, N_p * d_model)
-        out = self.head(tokens)  # (B, C, pred_len)
-        out = out.permute(0, 2, 1)  # (B, pred_len, C)
+        # 4. Regularized bottleneck projection
+        tokens = self.head_drop(F.gelu(self.head_proj(tokens)))  # (B * C, N_p, 32)
+        tokens = tokens.reshape(B, n_vars, -1)
+        seasonal_out = self.head_out(tokens).permute(0, 2, 1)  # (B, pred_len, C)
 
-        # 5. Instance denormalization
-        out = self.revin(out, 'denorm')
+        out = trend_out + seasonal_out
 
-        # If features == 'MS' and c_out == 1, return target channel
+        # 5. Future time-feature conditioning
+        if self.future_time_head is not None and x_mark_dec is not None:
+            future_mark = x_mark_dec[:, -self.pred_len:, :]  # (B, pred_len, T)
+            out = out + self.future_time_head(future_mark)
+
+        # 6. Restore scale and last-value anchor
+        out = out * stdev + x_last
+
         if out.shape[-1] != self.c_out:
             out = out[:, :, -self.c_out:]
         return out

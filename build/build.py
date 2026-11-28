@@ -12,7 +12,7 @@ from torch.utils.data import DataLoader
 from build.basic_build import Basic
 from Tempformer.databuilder.data_loader import Dataset_Custom, Dataset_Pred
 from Tempformer.models.model import Tempformer, TempformerStack
-from Tempformer.models.v2 import TempformerV2
+from Tempformer.models.v2 import TempformerV2, SlopeHuberLoss
 from Tempformer.utils.metrics import metric
 from Tempformer.utils.tools import EarlyStopping, adjust_learning_rate
 
@@ -53,8 +53,9 @@ class TempFormer(Basic):
                 e_layers=self.args.e_layers,
                 d_ff=self.args.d_ff,
                 dropout=self.args.dropout,
-                patch_len=getattr(self.args, 'patch_len', 16),
-                stride=getattr(self.args, 'stride', 8),
+                head_dropout=getattr(self.args, 'head_dropout', None) or 0.25,
+                patch_len=getattr(self.args, 'patch_len', None) or 16,
+                stride=getattr(self.args, 'stride', None) or 8,
                 freq=self.args.freq,
                 embed=self.args.embed,
             ).float()
@@ -164,6 +165,8 @@ class TempFormer(Basic):
             return nn.L1Loss()
         elif loss_name == 'huber':
             return nn.SmoothL1Loss(beta=0.05)
+        elif loss_name == 'huber_slope':
+            return SlopeHuberLoss(beta=0.02, slope_weight=0.5)
         return nn.MSELoss()
     
     #-----------Validation-----------#
@@ -216,6 +219,13 @@ class TempFormer(Basic):
         
         model_optim = self._select_optimizer()
         criterion =  self._select_criterion()
+        scheduler = (
+            optim.lr_scheduler.CosineAnnealingLR(
+                model_optim, T_max=max(self.args.train_epochs, 1), eta_min=1e-6
+            )
+            if getattr(self.args, 'lradj', None) == 'cosine'
+            else None
+        )
 
         if self.args.use_amp:
             scaler = torch.cuda.amp.GradScaler()
@@ -273,7 +283,11 @@ class TempFormer(Basic):
                 print("Early stopping")
                 break
 
-            adjust_learning_rate(model_optim, epoch+1, self.args)
+            if scheduler is not None:
+                scheduler.step()
+                print(f"Updating learning rate to {scheduler.get_last_lr()[0]:.6g}")
+            else:
+                adjust_learning_rate(model_optim, epoch+1, self.args)
             
         best_model_path = path + '/' + 'checkpoint.pth'
         self.model.load_state_dict(torch.load(best_model_path))

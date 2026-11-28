@@ -103,8 +103,9 @@ def build_model_from_args(args, device):
             e_layers=args.e_layers,
             d_ff=args.d_ff,
             dropout=args.dropout,
-            patch_len=getattr(args, 'patch_len', 16),
-            stride=getattr(args, 'stride', 8),
+            head_dropout=getattr(args, 'head_dropout', None) or 0.25,
+            patch_len=getattr(args, 'patch_len', None) or 16,
+            stride=getattr(args, 'stride', None) or 8,
             freq=args.freq,
             embed=args.embed,
         ).float().to(device)
