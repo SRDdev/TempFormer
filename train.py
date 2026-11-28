@@ -19,7 +19,12 @@ def main():
 
     terminal_width = shutil.get_terminal_size().columns
 
-    if not args_cli.use_wandb:
+    wandb_key = os.environ.get('WANDB_API_KEY', '')
+    use_wandb = args_cli.use_wandb or bool(wandb_key)
+
+    if use_wandb:
+        wandb.login(key=wandb_key) if wandb_key else wandb.login()
+    else:
         os.environ['WANDB_MODE'] = 'disabled'
 
     #-----------------------Load Data------------------#
@@ -39,7 +44,7 @@ def main():
         project='TempFormer',
         config=args,
         name=f'{args.attn}_TempFormer_{args_cli.buoy}_{args.pred_len}hr',
-        mode='online' if args_cli.use_wandb else 'disabled',
+        mode='online' if use_wandb else 'disabled',
     )
 
     for ii in range(args.itr):
