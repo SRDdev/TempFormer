@@ -63,3 +63,69 @@ def TempformerConfig(sequence=int(72 * 2), label=72, pred=72, lag_values=0, buoy
     args.freq = args.freq[-1:]
 
     return args
+
+
+def TempformerV2Config(sequence=int(72 * 2), label=72, pred=72, lag_values=0, buoy='42039'):
+
+    args = dotdict()
+    args.model = 'tempformerv2'
+    args.data = 'custom'
+    args.root_path = f'data/{buoy}/'
+    args.data_path = 'data1.csv'
+    args.features = 'S'
+    args.target = 'WTMP'
+    args.freq = 'h'
+    args.checkpoints = './tempformer_checkpoints'
+
+    # Modernized Patch + Pre-LN Transformer defaults
+    args.d_model = 128
+    args.n_heads = 4
+    args.e_layers = 3
+    args.d_layers = 0
+    args.d_ff = 256
+    args.dropout = 0.1
+    args.patch_len = 16
+    args.stride = 8
+    args.attn = 'sdpa'
+    args.embed = 'timeF'
+    args.activation = 'swiglu'
+
+    args.seq_len = sequence
+    args.label_len = label
+    args.pred_len = pred
+
+    args.enc_in = lag_values + 1
+    args.dec_in = lag_values + 1
+    args.c_out = 1
+    args.factor = 10
+
+    args.distil = False
+    args.output_attention = False
+    args.mix = False
+    args.padding = 0
+    args.s_layers = 3
+
+    args.inverse = True
+    args.do_predict = True
+    args.batch_size = 32
+    args.learning_rate = 0.0005
+    args.optimizer = 'adamw'
+    args.weight_decay = 1e-4
+    args.loss = 'huber'
+    args.lradj = 'type1'
+
+    args.use_amp = False
+    args.num_workers = 0
+    args.itr = 1
+    args.train_epochs = 10
+    args.patience = 3
+    args.des = 'v2'
+    args.use_gpu = True if torch.cuda.is_available() else False
+    args.gpu = 0
+    args.use_multi_gpu = False
+    args.devices = '0,1,2,3'
+    args.detail_freq = args.freq
+    args.freq = args.freq[-1:]
+
+    return args
+

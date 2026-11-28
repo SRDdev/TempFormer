@@ -12,6 +12,7 @@ from torch.utils.data import DataLoader
 from build.basic_build import Basic
 from Tempformer.databuilder.data_loader import Dataset_Custom, Dataset_Pred
 from Tempformer.models.model import Tempformer, TempformerStack
+from Tempformer.models.v2 import TempformerV2
 from Tempformer.utils.metrics import metric
 from Tempformer.utils.tools import EarlyStopping, adjust_learning_rate
 
@@ -37,10 +38,27 @@ class TempFormer(Basic):
             model: The TempFormer model.
         """
         model_dict = {
-            'tempformer':Tempformer,
-            'tempformerstack':TempformerStack,
+            'tempformer': Tempformer,
+            'tempformerstack': TempformerStack,
+            'tempformerv2': TempformerV2,
         }
-        if self.args.model=='tempformer' or self.args.model=='tempformerstack':
+        if self.args.model == 'tempformerv2':
+            model = TempformerV2(
+                enc_in=self.args.enc_in,
+                c_out=self.args.c_out,
+                seq_len=self.args.seq_len,
+                out_len=self.args.pred_len,
+                d_model=self.args.d_model,
+                n_heads=self.args.n_heads,
+                e_layers=self.args.e_layers,
+                d_ff=self.args.d_ff,
+                dropout=self.args.dropout,
+                patch_len=getattr(self.args, 'patch_len', 16),
+                stride=getattr(self.args, 'stride', 8),
+                freq=self.args.freq,
+                embed=self.args.embed,
+            ).float()
+        elif self.args.model=='tempformer' or self.args.model=='tempformerstack':
             e_layers = self.args.e_layers if self.args.model=='tempformer' else self.args.s_layers
             model = model_dict[self.args.model](
                 self.args.enc_in,
@@ -126,7 +144,12 @@ class TempFormer(Basic):
         Returns:
             model_optim: The selected optimizer.
         """
-        model_optim = optim.Adam(self.model.parameters(), lr=self.args.learning_rate)
+        opt_name = (getattr(self.args, 'optimizer', None) or 'adam').lower()
+        if opt_name == 'adamw':
+            weight_decay = getattr(self.args, 'weight_decay', None) or 1e-4
+            model_optim = optim.AdamW(self.model.parameters(), lr=self.args.learning_rate, weight_decay=weight_decay)
+        else:
+            model_optim = optim.Adam(self.model.parameters(), lr=self.args.learning_rate)
         return model_optim
     
     def _select_criterion(self):
@@ -136,8 +159,12 @@ class TempFormer(Basic):
         Returns:
             criterion: The selected loss criterion.
         """
-        criterion = nn.MSELoss()
-        return criterion
+        loss_name = (getattr(self.args, 'loss', None) or 'mse').lower()
+        if loss_name == 'mae':
+            return nn.L1Loss()
+        elif loss_name == 'huber':
+            return nn.SmoothL1Loss(beta=0.05)
+        return nn.MSELoss()
     
     #-----------Validation-----------#
     def vali(self, vali_data, vali_loader, criterion):
