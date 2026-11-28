@@ -213,7 +213,7 @@ def main():
 
     preds, trues = evaluate_realtime(args, model, scaler, max_val, df_latest, device, stride=args_cli.stride)
     mae, mse, rmse, mape, mspe = metric(preds, trues)
-    corr = float(CORR(preds.reshape(-1, 1), trues.reshape(-1, 1)))
+    corr = float(np.corrcoef(preds.ravel(), trues.ravel())[0, 1])
 
     print('\n=== Real-Time / Latest-Year Accuracy (degC) ===')
     print(f'Buoy: {args_cli.buoy} | Year: {args_cli.year} | Horizon: {args_cli.pred_len}hr | Windows: {len(preds)}')
