@@ -189,12 +189,46 @@ class PatchEmbedding(nn.Module):
         return self.dropout(tokens), C
 
 
+class CrossVariateBlock(nn.Module):
+    """Cross-variable self-attention at each patch (iTransformer-style channel fusion)."""
+
+    def __init__(self, d_model: int, n_heads: int, dropout: float = 0.15):
+        super().__init__()
+        self.norm = RMSNorm(d_model)
+        self.n_heads = n_heads
+        self.head_dim = d_model // n_heads
+        self.dropout_p = dropout
+        self.qkv_proj = nn.Linear(d_model, 3 * d_model, bias=False)
+        self.out_proj = nn.Linear(d_model, d_model, bias=False)
+        self.drop = nn.Dropout(dropout)
+
+    def forward(self, x: torch.Tensor, B: int, n_vars: int) -> torch.Tensor:
+        # x: (B * C, N_p, D) -> (B * N_p, C, D)
+        _, N_p, D = x.shape
+        xv = self.norm(x).view(B, n_vars, N_p, D).permute(0, 2, 1, 3).reshape(B * N_p, n_vars, D)
+        qkv = self.qkv_proj(xv).view(B * N_p, n_vars, 3, self.n_heads, self.head_dim)
+        q, k, v = qkv.unbind(dim=2)
+        q = q.transpose(1, 2)
+        k = k.transpose(1, 2)
+        v = v.transpose(1, 2)
+        attn_out = F.scaled_dot_product_attention(
+            q, k, v,
+            attn_mask=None,
+            dropout_p=self.dropout_p if self.training else 0.0,
+            is_causal=False,
+        )
+        attn_out = attn_out.transpose(1, 2).contiguous().view(B * N_p, n_vars, D)
+        out = self.out_proj(attn_out).view(B, N_p, n_vars, D).permute(0, 2, 1, 3).reshape(B * n_vars, N_p, D)
+        return x + self.drop(out)
+
+
 class TempformerV2(nn.Module):
     """
-    TempformerV2.1 Architecture:
-      - Last-value anchoring (NLinear-style) + per-window std scaling (eliminates multi-day mean lag)
+    TempformerV2.1 Multivariate Architecture:
+      - Last-value anchoring (NLinear-style) + per-window std scaling
       - Moving-average Trend + Seasonal decomposition (linear trend extrapolator + patch Transformer)
       - Channel-independent patching + Pre-LN RMSNorm / RoPE / SwiGLU / SDPA encoder
+      - Cross-variate attention across physical drivers (ATMP, WSPD -> WTMP) when enc_in > 1
       - Regularized bottleneck head + future time-feature conditioning (x_mark_dec)
     """
 
@@ -249,6 +283,7 @@ class TempformerV2(nn.Module):
             )
             for _ in range(e_layers)
         ])
+        self.cross_variate = CrossVariateBlock(d_model, n_heads, dropout=dropout) if enc_in > 1 else None
         self.final_norm = RMSNorm(d_model)
 
         # Bottleneck head to prevent overfitting on longer lookbacks (e.g. sl336)
@@ -291,6 +326,8 @@ class TempformerV2(nn.Module):
         tokens, n_vars = self.patch_embed(seasonal, x_mark_enc)  # (B * C, N_p, d_model)
         for layer in self.encoder_layers:
             tokens = layer(tokens)
+        if self.cross_variate is not None and n_vars > 1:
+            tokens = self.cross_variate(tokens, B, n_vars)
         tokens = self.final_norm(tokens)
 
         # 4. Regularized bottleneck projection
@@ -300,14 +337,20 @@ class TempformerV2(nn.Module):
 
         out = trend_out + seasonal_out
 
+        # Slice target channels if features == 'MS' (c_out < C)
+        if out.shape[-1] != self.c_out:
+            out = out[:, :, -self.c_out:]
+            stdev_out = stdev[:, :, -self.c_out:]
+            last_out = x_last[:, :, -self.c_out:]
+        else:
+            stdev_out = stdev
+            last_out = x_last
+
         # 5. Future time-feature conditioning
         if self.future_time_head is not None and x_mark_dec is not None:
             future_mark = x_mark_dec[:, -self.pred_len:, :]  # (B, pred_len, T)
             out = out + self.future_time_head(future_mark)
 
         # 6. Restore scale and last-value anchor
-        out = out * stdev + x_last
-
-        if out.shape[-1] != self.c_out:
-            out = out[:, :, -self.c_out:]
+        out = out * stdev_out + last_out
         return out

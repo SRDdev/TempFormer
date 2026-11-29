@@ -31,7 +31,11 @@ BUOY_YEARS = {
 }
 
 
-def fetch_ndbc_year(station: str, year: int) -> pd.DataFrame:
+FEATURE_COLS = ['ATMP', 'WSPD', 'WTMP']
+
+
+def fetch_ndbc_year(station: str, year: int, cols: list[str] = None) -> pd.DataFrame:
+    cols = cols or FEATURE_COLS
     url = f'https://www.ndbc.noaa.gov/data/historical/stdmet/{station}h{year}.txt.gz'
     req = urllib.request.Request(url, headers={'User-Agent': 'TempFormer/1.0'})
     with urllib.request.urlopen(req, timeout=30) as resp:
@@ -40,10 +44,9 @@ def fetch_ndbc_year(station: str, year: int) -> pd.DataFrame:
     raw_text = gzip.decompress(compressed).decode('utf-8', errors='ignore')
     lines = raw_text.splitlines()
     if not lines:
-        return pd.DataFrame(columns=['date', 'WTMP'])
+        return pd.DataFrame(columns=['date'] + cols)
 
     header_tokens = lines[0].lstrip('#').split()
-    # Second line is units if it starts with '#'
     data_start = 2 if len(lines) > 1 and lines[1].startswith('#') else 1
 
     df = pd.read_csv(
@@ -59,13 +62,24 @@ def fetch_ndbc_year(station: str, year: int) -> pd.DataFrame:
     if 'mm' in df.columns:
         time_cols.append('mm')
 
-    for c in time_cols + ['WTMP']:
+    for c in time_cols:
         if c not in df.columns:
-            return pd.DataFrame(columns=['date', 'WTMP'])
+            return pd.DataFrame(columns=['date'] + cols)
         df[c] = pd.to_numeric(df[c], errors='coerce')
 
-    # Filter out NDBC sentinel / physically invalid WTMP values (matching WaveFormer >= 99 removal)
-    df.loc[(df['WTMP'] >= 99.0) | (df['WTMP'] <= -5.0), 'WTMP'] = np.nan
+    for c in cols:
+        if c in df.columns:
+            df[c] = pd.to_numeric(df[c], errors='coerce')
+        else:
+            df[c] = np.nan
+
+    # Filter out NDBC sentinel / physically invalid values
+    if 'WTMP' in df.columns:
+        df.loc[(df['WTMP'] >= 99.0) | (df['WTMP'] <= -5.0), 'WTMP'] = np.nan
+    if 'ATMP' in df.columns:
+        df.loc[(df['ATMP'] >= 99.0) | (df['ATMP'] <= -40.0), 'ATMP'] = np.nan
+    if 'WSPD' in df.columns:
+        df.loc[(df['WSPD'] >= 99.0) | (df['WSPD'] < 0.0), 'WSPD'] = np.nan
 
     dt_dict = {
         'year': df[year_col],
@@ -75,7 +89,7 @@ def fetch_ndbc_year(station: str, year: int) -> pd.DataFrame:
         'minute': df['mm'] if 'mm' in df.columns else 0,
     }
     df['date'] = pd.to_datetime(dt_dict, errors='coerce')
-    df = df[['date', 'WTMP']].dropna(subset=['date', 'WTMP'])
+    df = df[['date'] + cols].dropna(subset=['date', 'WTMP'])
     return df
 
 
@@ -84,13 +98,13 @@ def process_buoy(station: str, years: list[int]) -> dict:
     loaded_years = []
     for yr in years:
         try:
-            df_yr = fetch_ndbc_year(station, yr)
+            df_yr = fetch_ndbc_year(station, yr, cols=FEATURE_COLS)
             if not df_yr.empty:
                 frames.append(df_yr)
                 loaded_years.append(yr)
-                print(f'  [{station}] {yr}: {len(df_yr)} valid WTMP obs')
+                print(f'  [{station}] {yr}: {len(df_yr)} valid obs (ATMP, WSPD, WTMP)')
             else:
-                print(f'  [{station}] {yr}: WARNING no valid WTMP obs')
+                print(f'  [{station}] {yr}: WARNING no valid obs')
         except Exception as exc:
             print(f'  [{station}] {yr}: ERROR {exc}')
 
@@ -100,10 +114,11 @@ def process_buoy(station: str, years: list[int]) -> dict:
     df_all = pd.concat(frames, ignore_index=True)
     df_all = df_all.sort_values('date').set_index('date')
 
-    # Resample to uniform hourly grid and interpolate gaps (same strategy as WaveFormer)
+    # Resample to uniform hourly grid and interpolate gaps across all 3 channels
     df_hourly = df_all.resample('1h').mean()
     missing_before = int(df_hourly['WTMP'].isna().sum())
-    df_hourly['WTMP'] = df_hourly['WTMP'].interpolate(method='linear').bfill().ffill()
+    for c in FEATURE_COLS:
+        df_hourly[c] = df_hourly[c].interpolate(method='linear').bfill().ffill()
     df_hourly = df_hourly.reset_index()
     df_hourly['date'] = df_hourly['date'].dt.strftime('%Y-%m-%d %H:%M:%S')
 

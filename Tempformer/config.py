@@ -72,7 +72,7 @@ def TempformerV2Config(sequence=int(72 * 2), label=72, pred=72, lag_values=0, bu
     args.data = 'custom'
     args.root_path = f'data/{buoy}/'
     args.data_path = 'data1.csv'
-    args.features = 'S'
+    args.features = 'MS'
     args.target = 'WTMP'
     args.freq = 'h'
     args.checkpoints = './tempformer_checkpoints'
@@ -95,8 +95,8 @@ def TempformerV2Config(sequence=int(72 * 2), label=72, pred=72, lag_values=0, bu
     args.label_len = label
     args.pred_len = pred
 
-    args.enc_in = lag_values + 1
-    args.dec_in = lag_values + 1
+    args.enc_in = 3
+    args.dec_in = 3
     args.c_out = 1
     args.factor = 10
 
@@ -120,7 +120,7 @@ def TempformerV2Config(sequence=int(72 * 2), label=72, pred=72, lag_values=0, bu
     args.itr = 1
     args.train_epochs = 10
     args.patience = 4
-    args.des = 'v2'
+    args.des = 'ms3'
     args.use_gpu = True if torch.cuda.is_available() else False
     args.gpu = 0
     args.use_multi_gpu = False

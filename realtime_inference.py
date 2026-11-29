@@ -54,7 +54,10 @@ def find_checkpoint(buoy: str, pred_len: int, model: str = 'tempformerv2', attn:
     return matches[0]
 
 
-def load_training_scaler(buoy: str):
+FEATURE_COLS = ['ATMP', 'WSPD', 'WTMP']
+
+
+def load_training_scaler(buoy: str, features: str = 'MS'):
     raw_csv = f'{buoy}_5Y.csv'
     norm_csv = os.path.join('data', buoy, 'data1.csv')
     if not os.path.exists(raw_csv) or not os.path.exists(norm_csv):
@@ -62,31 +65,35 @@ def load_training_scaler(buoy: str):
 
     raw_df = pd.read_csv(raw_csv)
     max_val = float(raw_df['WTMP'].max())
+    cols = FEATURE_COLS if features in ('M', 'MS') and all(c in raw_df.columns for c in FEATURE_COLS) else ['WTMP']
+    col_max = np.array([max(float(raw_df[c].max()), 1e-6) for c in cols], dtype=np.float32)
 
     norm_df = pd.read_csv(norm_csv)
     num_train = int(len(norm_df) * 0.7)
-    train_vals = norm_df[['WTMP']].values[:num_train]
+    train_vals = norm_df[cols].values[:num_train]
 
     scaler = StandardScaler()
     scaler.fit(train_vals)
-    return scaler, max_val
+    return scaler, max_val, cols, col_max
 
 
-def fetch_latest_year_hourly(buoy: str, year: int) -> pd.DataFrame:
-    print(f'Fetching latest NDBC stdmet WTMP data for buoy {buoy}, year {year}...')
-    df = fetch_ndbc_year(buoy, year)
+def fetch_latest_year_hourly(buoy: str, year: int, cols: list[str] = None) -> pd.DataFrame:
+    cols = cols or FEATURE_COLS
+    print(f'Fetching latest NDBC stdmet data ({", ".join(cols)}) for buoy {buoy}, year {year}...')
+    df = fetch_ndbc_year(station=buoy, year=year, cols=cols)
     if df.empty:
         raise RuntimeError(f'No valid WTMP observations found for buoy {buoy} in {year}.')
 
     df = df.sort_values('date').set_index('date')
     df_hourly = df.resample('1h').mean()
     missing_count = int(df_hourly['WTMP'].isna().sum())
-    df_hourly['WTMP'] = df_hourly['WTMP'].interpolate(method='linear').bfill().ffill()
+    for c in cols:
+        df_hourly[c] = df_hourly[c].interpolate(method='linear').bfill().ffill()
     df_hourly = df_hourly.reset_index()
     print(
         f'Loaded {len(df_hourly)} hourly rows for {year} '
         f'({missing_count} missing hours interpolated) | '
-        f'Range: [{df_hourly["WTMP"].min():.2f}, {df_hourly["WTMP"].max():.2f}] degC'
+        f'WTMP Range: [{df_hourly["WTMP"].min():.2f}, {df_hourly["WTMP"].max():.2f}] degC'
     )
     return df_hourly
 
@@ -139,8 +146,8 @@ def build_model_from_args(args, device):
     return model
 
 
-def evaluate_realtime(args, model, scaler, max_val, df_hourly, device, batch_size=64, stride=1):
-    norm_vals = (df_hourly[['WTMP']].values / max_val)
+def evaluate_realtime(args, model, scaler, max_val, cols, col_max, df_hourly, device, batch_size=64, stride=1):
+    norm_vals = df_hourly[cols].values / col_max
     scaled_vals = scaler.transform(norm_vals)
     raw_vals = df_hourly[['WTMP']].values
 
@@ -230,13 +237,15 @@ def main():
     device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
     print(f'Running inference on: {device}')
 
-    scaler, max_val = load_training_scaler(args_cli.buoy)
-    df_latest = fetch_latest_year_hourly(args_cli.buoy, args_cli.year)
+    scaler, max_val, cols, col_max = load_training_scaler(args_cli.buoy, features=args.features)
+    args.enc_in = len(cols)
+    args.dec_in = len(cols)
+    df_latest = fetch_latest_year_hourly(args_cli.buoy, args_cli.year, cols=cols)
 
     model = build_model_from_args(args, device)
     model.load_state_dict(torch.load(ckpt_path, map_location=device))
 
-    preds, trues = evaluate_realtime(args, model, scaler, max_val, df_latest, device, stride=args_cli.stride)
+    preds, trues = evaluate_realtime(args, model, scaler, max_val, cols, col_max, df_latest, device, stride=args_cli.stride)
     mae, mse, rmse, mape, mspe = metric(preds, trues)
     corr = float(CORR(preds.reshape(-1, 1), trues.reshape(-1, 1)))
 
