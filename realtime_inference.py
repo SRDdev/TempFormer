@@ -209,6 +209,7 @@ def main():
     parser.add_argument('--d_ff', type=int, default=None)
     parser.add_argument('--stride', type=int, default=6, help='Sliding window stride in hours (1 = every hour)')
     parser.add_argument('--checkpoint', type=str, default=None, help='Explicit path to checkpoint.pth')
+    parser.add_argument('--results_dir', type=str, default='results', help='Directory to save realtime CSV and plot')
     args_cli = parser.parse_args()
 
     ckpt_path = find_checkpoint(args_cli.buoy, args_cli.pred_len, args_cli.model, args_cli.attn, args_cli.checkpoint)
@@ -248,8 +249,10 @@ def main():
     print(f'MAPE: {mape * 100:.2f}%')
     print(f'CORR: {corr:.4f}')
 
-    os.makedirs('results', exist_ok=True)
-    summary_path = f'results/realtime_{args_cli.model}_{args_cli.buoy}_{args_cli.year}_{args_cli.pred_len}hr.csv'
+    os.makedirs(args_cli.results_dir, exist_ok=True)
+    summary_path = os.path.join(
+        args_cli.results_dir, f'realtime_{args_cli.model}_{args_cli.buoy}_{args_cli.year}_{args_cli.pred_len}hr.csv'
+    )
     pd.DataFrame([{
         'model': args_cli.model,
         'buoy': args_cli.buoy,
@@ -279,7 +282,9 @@ def main():
     plt.title(f'{args_cli.model} Real-Time Test — Buoy {args_cli.buoy} ({args_cli.year}, {args_cli.pred_len}hr) | RMSE={rmse:.2f}°C')
     plt.legend()
     plt.grid()
-    plot_path = f'results/realtime_{args_cli.model}_{args_cli.buoy}_{args_cli.year}_{args_cli.pred_len}hr.png'
+    plot_path = os.path.join(
+        args_cli.results_dir, f'realtime_{args_cli.model}_{args_cli.buoy}_{args_cli.year}_{args_cli.pred_len}hr.png'
+    )
     plt.savefig(plot_path, bbox_inches='tight')
     plt.close()
     print(f'Saved metrics to {summary_path} and plot to {plot_path}')

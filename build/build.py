@@ -1,5 +1,6 @@
 #---------Import-------------#
 import os
+import random
 import time
 import warnings
 import wandb
@@ -27,6 +28,13 @@ class TempFormer(Basic):
         Args:
             args: An object containing various configuration parameters.
         """
+        seed = getattr(args, 'seed', None)
+        if seed is not None:
+            random.seed(seed)
+            np.random.seed(seed)
+            torch.manual_seed(seed)
+            if torch.cuda.is_available():
+                torch.cuda.manual_seed_all(seed)
         super(TempFormer, self).__init__(args)
 
 
@@ -255,10 +263,13 @@ class TempFormer(Basic):
 
                 if self.args.use_amp:
                     scaler.scale(loss).backward()
+                    scaler.unscale_(model_optim)
+                    torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                     scaler.step(model_optim)
                     scaler.update()
                 else:
                     loss.backward()
+                    torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                     model_optim.step()
 
             train_loss = np.average(train_loss)
@@ -323,7 +334,8 @@ class TempFormer(Basic):
         print('test shape:', preds.shape, trues.shape)
 
         # result save
-        folder_path = './results/' + setting + '/'
+        results_root = getattr(self.args, 'results_dir', None) or './results'
+        folder_path = os.path.join(results_root, setting) + '/'
         if not os.path.exists(folder_path):
             os.makedirs(folder_path)
 
@@ -369,7 +381,8 @@ class TempFormer(Basic):
         preds = preds.reshape(-1, preds.shape[-2], preds.shape[-1])
         
         # result save
-        folder_path = './results/' + setting + '/'
+        results_root = getattr(self.args, 'results_dir', None) or './results'
+        folder_path = os.path.join(results_root, setting) + '/'
         if not os.path.exists(folder_path):
             os.makedirs(folder_path)
         

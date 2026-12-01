@@ -1,4 +1,10 @@
-**__pycache__
-wandb
-waveformer_checkpoints
-**npy
+**/__pycache__/
+__pycache__/
+*.py[cod]
+wandb/
+tempformer_checkpoints/
+tempformerv2_checkpoints/
+waveformer_checkpoints/
+results/
+results_v2/
+*.npy

@@ -123,6 +123,7 @@ def process_buoy(station: str, years: list[int]) -> dict:
         'years': f'{min(loaded_years)}-{max(loaded_years)}',
         'rows': len(df_hourly),
         'missing_interpolated': missing_before,
+        'missing_pct': round(100.0 * missing_before / max(len(df_hourly), 1), 2),
         'min_wtmp': float(df_hourly['WTMP'].min()),
         'max_wtmp': float(df_hourly['WTMP'].max()),
         'mean_wtmp': float(df_hourly['WTMP'].mean()),
@@ -130,9 +131,52 @@ def process_buoy(station: str, years: list[int]) -> dict:
     }
 
 
+CANDIDATE_FOURTH_BUOYS = ['41009', '41010', '42040', '44025']
+
+
+def probe_fourth_buoy(years: list[int], min_coverage: float = 0.90) -> str | None:
+    expected_hours = len(years) * 365 * 24
+    for station in CANDIDATE_FOURTH_BUOYS:
+        try:
+            total_valid = 0
+            for yr in years:
+                df_yr = fetch_ndbc_year(station, yr)
+                if not df_yr.empty:
+                    df_h = df_yr.set_index('date').resample('1h').mean()
+                    total_valid += int(df_h['WTMP'].notna().sum())
+            cov = total_valid / expected_hours
+            print(f'  [Probe] Buoy {station}: {cov * 100:.1f}% coverage ({total_valid}/{expected_hours} hrs)')
+            if cov >= min_coverage:
+                print(f'  [Probe] Selected 4th buoy: {station}')
+                return station
+        except Exception as exc:
+            print(f'  [Probe] Buoy {station} skipped ({exc})')
+    return None
+
+
 def main():
+    import argparse
+    parser = argparse.ArgumentParser(description='Download 5-year NDBC WTMP datasets')
+    parser.add_argument('--probe-fourth', action='store_true',
+                        help='Probe candidate NDBC buoys for a 4th 2020-2024 station (>=90%% coverage)')
+    parser.add_argument('--aligned-only', action='store_true',
+                        help='Only process the aligned 2020-2024 buoys (41004, 41008, 41013 [+ 4th if found])')
+    args_cli = parser.parse_args()
+
+    target_buoys = {'41004': [2020, 2021, 2022, 2023, 2024],
+                    '41008': [2020, 2021, 2022, 2023, 2024],
+                    '41013': [2020, 2021, 2022, 2023, 2024]} if args_cli.aligned_only else dict(BUOY_YEARS)
+
+    if args_cli.probe_fourth:
+        print('Probing candidate 4th buoys for complete 2020-2024 WTMP coverage (>=90%)...')
+        fourth = probe_fourth_buoy([2020, 2021, 2022, 2023, 2024])
+        if fourth:
+            target_buoys[fourth] = [2020, 2021, 2022, 2023, 2024]
+        else:
+            print('No 4th buoy met >=90% 2020-2024 coverage; continuing with 3 verified buoys (41004, 41008, 41013).')
+
     summaries = []
-    for station, years in BUOY_YEARS.items():
+    for station, years in target_buoys.items():
         print(f'Downloading NDBC WTMP data for buoy {station} ({years[0]}-{years[-1]})...')
         summary = process_buoy(station, years)
         summaries.append(summary)
