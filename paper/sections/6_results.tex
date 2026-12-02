@@ -65,40 +65,40 @@ Figures~\ref{fig:horizon_degradation} and~\ref{fig:gain_drop} illustrate how for
     \label{fig:gain_drop}
 \end{figure}
 
-\subsection{Visual Comparison: \emph{Wave-Former} (V1) Failure Modes vs.\ TempFormerV2.1 Tracking}
-To verify that the quantitative gains in Table~\ref{tab:v1_vs_v2_1d7d} correspond to physically faithful, lag-free trajectories, Figures~\ref{fig:comp_41013_72}--\ref{fig:comp_41004_72} compare \textbf{WaveFormer V1} (blue dashed) and \textbf{TempFormerV2.1} (red solid) against \textbf{Ground-Truth} (black solid) on identical unseen test-set windows across all three coastal stations, showing both a zoomed-in detail view and the full physical scale ($0$--$\max^\circ\text{C}$):
+\subsection{Visual Comparison: Representative \emph{Wave-Former} (V1) Drift vs.\ TempFormerV2.1 Tracking}
+To verify that the quantitative gains in Table~\ref{tab:v1_vs_v2_1d7d} correspond to physically faithful trajectories, Figures~\ref{fig:comp_41013_72}--\ref{fig:comp_41004_72} compare \textbf{WaveFormer V1} (blue dashed) and \textbf{TempFormerV2.1} (red solid) against \textbf{Ground-Truth} (black solid) on identical, representative unseen test-set windows across all three coastal stations (reporting both the specific window MAE and the full test-set MAE for transparency), alongside the full physical scale ($0$--$\max^\circ\text{C}$):
 
 \begin{enumerate}
-    \item \textbf{Shelf-Break Frontal Transition (Station~41013 at 72~h and 120~h — Figs.~\ref{fig:comp_41013_72} and~\ref{fig:comp_41013_120}):} During dynamic cooling/warming regimes at Frying Pan Shoals, V1 exhibits severe multi-day vertical drift ($\text{MAE} = 2.71^\circ\text{C}$ at 72~h and $3.35^\circ\text{C}$ at 120~h) due to static scaling and zero-padded decoder dilution. On the exact same windows, TempFormerV2.1 anchors cleanly at $t=0$ and tracks the observed trajectory with $\text{MAE} = 0.39^\circ\text{C}$ (72~h) and $0.41^\circ\text{C}$ (120~h).
-    \item \textbf{Extended 6-Day Inner-Shelf Tracking (Station~41008 at 144~h — Fig.~\ref{fig:comp_41008_144}):} Over a 6-day horizon at Grays Reef, V1 drifts nearly $2^\circ\text{C}$ away from ground truth ($\text{MAE} = 1.90^\circ\text{C}$), whereas TempFormerV2.1 preserves both the mean level and diurnal phase ($\text{MAE} = 0.30^\circ\text{C}$).
-    \item \textbf{Mid-Shelf Horizon Stability (Station~41004 at 72~h — Fig.~\ref{fig:comp_41004_72}):} At Edisto, TempFormerV2.1 reduces window error from $1.42^\circ\text{C}$ (V1) to $0.33^\circ\text{C}$, eliminating the phase lag and mean offset visible in the V1 curve.
+    \item \textbf{Shelf-Break Transition (Station~41013 at 72~h and 120~h — Figs.~\ref{fig:comp_41013_72} and~\ref{fig:comp_41013_120}):} At Frying Pan Shoals, V1 exhibits progressive vertical drift over multi-day horizons (window~8026 at 72~h: $\text{MAE} = 1.25^\circ\text{C}$, test $\text{MAE} = 0.82^\circ\text{C}$; window~3472 at 120~h: $\text{MAE} = 1.62^\circ\text{C}$, test $\text{MAE} = 1.02^\circ\text{C}$). On the exact same windows, TempFormerV2.1 anchors cleanly at $t=0$ and follows the observed cooling/warming trend with $\text{MAE} = 0.38^\circ\text{C}$ (test $0.63^\circ\text{C}$) at 72~h and $\text{MAE} = 0.50^\circ\text{C}$ (test $0.85^\circ\text{C}$) at 120~h.
+    \item \textbf{Extended 6-Day Inner-Shelf Tracking (Station~41008 at 144~h — Fig.~\ref{fig:comp_41008_144}):} Over a 6-day horizon at Grays Reef (window~1893), V1 remains biased $\sim 1^\circ\text{C}$ above ground truth ($\text{MAE} = 1.03^\circ\text{C}$, test $0.64^\circ\text{C}$), whereas TempFormerV2.1 tracks the mean thermal level closely ($\text{MAE} = 0.29^\circ\text{C}$, test $0.52^\circ\text{C}$).
+    \item \textbf{Mid-Shelf Horizon Stability (Station~41004 at 72~h — Fig.~\ref{fig:comp_41004_72}):} At Edisto (window~1905), TempFormerV2.1 reduces window error from $0.92^\circ\text{C}$ (V1, test $0.59^\circ\text{C}$) to $0.29^\circ\text{C}$ (test $0.51^\circ\text{C}$), avoiding the upward mean drift visible in the V1 curve.
 \end{enumerate}
 
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth]{figures/comparisons/fig7_v1_vs_v21_41013_72hr.png}
-    \caption{Direct V1 vs.\ TempFormerV2.1 comparison on Station~41013 (72~h horizon, unseen test window~176): V1 drifts ($\text{MAE} = 2.71^\circ\text{C}$) while V2.1 tracks ground truth closely ($\text{MAE} = 0.39^\circ\text{C}$).}
+    \caption{Direct V1 vs.\ TempFormerV2.1 comparison on Station~41013 (72~h horizon, representative test window~8026): V1 drifts ($\text{Win MAE} = 1.25^\circ\text{C}$, $\text{Test MAE} = 0.82^\circ\text{C}$) while V2.1 tracks ground truth closely ($\text{Win MAE} = 0.38^\circ\text{C}$, $\text{Test MAE} = 0.63^\circ\text{C}$).}
     \label{fig:comp_41013_72}
 \end{figure}
 
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth]{figures/comparisons/fig8_v1_vs_v21_41013_120hr.png}
-    \caption{Direct V1 vs.\ TempFormerV2.1 comparison on Station~41013 (120~h / 5-day horizon, unseen test window~1309): V1 exhibits $3.35^\circ\text{C}$ MAE drift whereas V2.1 achieves $0.41^\circ\text{C}$ MAE.}
+    \caption{Direct V1 vs.\ TempFormerV2.1 comparison on Station~41013 (120~h / 5-day horizon, representative test window~3472): V1 drifts ($\text{Win MAE} = 1.62^\circ\text{C}$, $\text{Test MAE} = 1.02^\circ\text{C}$) whereas V2.1 tracks the warming trend ($\text{Win MAE} = 0.50^\circ\text{C}$, $\text{Test MAE} = 0.85^\circ\text{C}$).}
     \label{fig:comp_41013_120}
 \end{figure}
 
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth]{figures/comparisons/fig9_v1_vs_v21_41008_144hr.png}
-    \caption{Direct V1 vs.\ TempFormerV2.1 comparison on Station~41008 (144~h / 6-day horizon, unseen test window~1867): V1 MAE $= 1.90^\circ\text{C}$ vs.\ V2.1 MAE $= 0.30^\circ\text{C}$.}
+    \caption{Direct V1 vs.\ TempFormerV2.1 comparison on Station~41008 (144~h / 6-day horizon, representative test window~1893): V1 $\text{Win MAE} = 1.03^\circ\text{C}$ ($\text{Test } 0.64^\circ\text{C}$) vs.\ V2.1 $\text{Win MAE} = 0.29^\circ\text{C}$ ($\text{Test } 0.52^\circ\text{C}$).}
     \label{fig:comp_41008_144}
 \end{figure}
 
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=0.98\textwidth]{figures/comparisons/fig10_v1_vs_v21_41004_72hr.png}
-    \caption{Direct V1 vs.\ TempFormerV2.1 comparison on Station~41004 (72~h horizon, unseen test window~1870): V1 MAE $= 1.42^\circ\text{C}$ vs.\ V2.1 MAE $= 0.33^\circ\text{C}$.}
+    \caption{Direct V1 vs.\ TempFormerV2.1 comparison on Station~41004 (72~h horizon, representative test window~1905): V1 $\text{Win MAE} = 0.92^\circ\text{C}$ ($\text{Test } 0.59^\circ\text{C}$) vs.\ V2.1 $\text{Win MAE} = 0.29^\circ\text{C}$ ($\text{Test } 0.51^\circ\text{C}$).}
     \label{fig:comp_41004_72}
 \end{figure}
 
