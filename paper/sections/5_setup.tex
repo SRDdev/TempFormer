@@ -1,0 +1,42 @@
+\section{Model Development and Experimental Setup}
+\label{sec:setup}
+
+\subsection{Experimental Matrix and Sliding-Window Formulation}
+To evaluate forecasting skill across short-, medium-, and extended-range lead times, an automated benchmark suite was constructed covering three aligned 5-year (`2020--2024`) NOAA NDBC buoys (`41004`, `41008`, `41013`), seven daily forecast horizons (`1d--7d`: $L_{\text{pred}} \in \{24, 48, 72, 96, 120, 144, 168\}$~h), and both model families (V1 \emph{Wave-Former}/Informer and TempFormerV2.1), yielding 42 core runs ($3 \times 7 \times 2$). Standard lookback length scales linearly as $L_{\text{seq}} = 2 \times L_{\text{pred}}$ ($48\text{h} \rightarrow 336\text{h}$). In addition, three extended-lookback ablation experiments ($L_{\text{pred}} > 72\text{h}$: $96\text{h}/L_{\text{seq}}=336\text{h}$, $120\text{h}/L_{\text{seq}}=360\text{h}$, and $168\text{h}/L_{\text{seq}}=504\text{h}$) were included on Station~41013 to quantify whether multi-week context improves long-horizon accuracy, bringing the total benchmark matrix to 45 runs.
+
+Each continuous 5-year hourly series is segmented using a sliding window of step size 1~h. For each sample index $i$, the encoder receives $\mathbf{X}_{i : i+L_{\text{seq}}}$ and timestamp encodings $\mathbf{X}_{\text{mark}, i : i+L_{\text{seq}}}$, while the target spans $\mathbf{Y}_{i+L_{\text{seq}} : i+L_{\text{seq}}+L_{\text{pred}}}$. For V1, the decoder receives $L_{\text{label}} = L_{\text{pred}}$ historical tokens concatenated with $L_{\text{pred}}$ zero-padded placeholders; TempFormerV2.1 requires no zero-padded decoder and uses only future timestamps $\mathbf{X}_{\text{mark,dec}}$.
+
+\subsection{Hyperparameters and Training Protocol}
+Table~\ref{tab:hyperparams} summarizes the architectural and optimization configurations for both models. V1 retains the exact hyperparameters of \emph{Wave-Former} \cite{waveformer_oe} (`d_model=512`, `n_heads=16`, `e_layers=6`, `d_layers=2`, `d_ff=1024`, `ProbAttention`, `Adam` at $\text{lr}=10^{-4}$). TempFormerV2.1 uses a compact configuration (`d_model=128`, `n_heads=4`, `e_layers=3`, `d_ff=256`, `patch_len=16`, `stride=8`, `dropout=0.15`, `head_dropout=0.25`) trained with `AdamW` ($\text{lr}=2\times 10^{-4}$, weight decay $0.01$), Cosine Annealing learning-rate decay ($\eta_{\min}=10^{-6}$), gradient clipping ($\|\nabla\|_2 \le 1.0$), and `EarlyStopping(patience=4)` over a maximum of 10~epochs with batch size~32.
+
+\begin{table}[htbp]
+\centering
+\caption{Architectural and training hyperparameters for V1 (\emph{Wave-Former}/Informer) and TempFormerV2.1.}
+\label{tab:hyperparams}
+\begin{tabular}{lcc}
+\hline
+\textbf{Hyperparameter} & \textbf{V1 (\emph{Wave-Former}/Informer)} & \textbf{TempFormerV2.1} \\
+\hline
+Model Dimension ($d_{\text{model}}$) & 512 & 128 \\
+Attention Heads ($n_{\text{heads}}$) & 16 & 4 \\
+Encoder / Decoder Layers & 6 / 2 & 3 / 0 (Encoder-only) \\
+Feed-Forward Dimension ($d_{\text{ff}}$) & 1024 & 256 (SwiGLU) \\
+Tokenization & Point-wise \texttt{Conv1d} ($k=3$) & Patching ($P=16, S=8$) \\
+Normalization & Static \texttt{StandardScaler} & Last-Value Anchor + Std + \texttt{RMSNorm} \\
+Trainable Parameters ($L_{\text{pred}}=72\text{h}$) & $\sim 22.88\text{M}$ & $\sim 0.56\text{M}$ \\
+Optimizer & \texttt{Adam} ($\text{lr}=10^{-4}$) & \texttt{AdamW} ($\text{lr}=2\times 10^{-4}, \text{wd}=10^{-2}$) \\
+LR Schedule & Step halving (\texttt{type1}) & Cosine Annealing ($\eta_{\min}=10^{-6}$) \\
+Loss Function & \texttt{MSELoss} & \texttt{SlopeHuberLoss} ($\beta=0.02, \lambda=0.5$) \\
+Early Stopping Patience & 3 epochs & 4 epochs \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Evaluation Metrics}
+All predictions are inverse-transformed back to physical units ($^\circ\text{C}$) prior to metric computation. Model accuracy is quantified using Mean Absolute Error (MAE), Root Mean Squared Error (RMSE), Mean Absolute Percentage Error (MAPE), and Pearson correlation coefficient ($r$):
+\begin{equation}
+    \text{MAE} = \frac{1}{N}\sum_{i=1}^{N}|\hat{y}_i - y_i|, \qquad
+    \text{RMSE} = \sqrt{\frac{1}{N}\sum_{i=1}^{N}(\hat{y}_i - y_i)^2}, \qquad
+    r = \frac{\sum_{i=1}^{N}(y_i - \bar{y})(\hat{y}_i - \bar{\hat{y}})}{\sqrt{\sum_{i=1}^{N}(y_i - \bar{y})^2 \sum_{i=1}^{N}(\hat{y}_i - \bar{\hat{y}})^2}}.
+\end{equation}
+Relative improvement of TempFormerV2.1 over V1 is reported as $\text{Gain (\%)} = \frac{\text{Error}_{\text{V1}} - \text{Error}_{\text{V2.1}}}{\text{Error}_{\text{V1}}} \times 100\%$.

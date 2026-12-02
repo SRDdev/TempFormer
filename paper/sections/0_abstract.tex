@@ -1,0 +1,17 @@
+\title{TempFormer: A Lightweight Trend-Decomposed Patch Transformer for Long-Horizon Sea Surface Temperature Forecasting}
+
+\author{
+    Shreyas Dixit$^{1,*}$, Co-Author(s)$^{2}$ \\
+    \small $^{1}$Qualcomm, San Diego, CA, USA \\
+    \small $^{2}$Department of Civil / Ocean Engineering, Institute Name, City, India \\
+    \small $^{*}$Corresponding author
+}
+
+\date{}
+\maketitle
+
+\begin{abstract}
+Accurate multi-day forecasting of Sea Surface Temperature (SST) is critical for coastal weather prediction, marine ecosystem management, and offshore engineering operations. While Informer-based Long-Sequence Time Series Forecasting (LSTSF) architectures such as \emph{Wave-Former} successfully eliminated recurrence-induced time-domain lag in ocean wave prediction, extending these point-wise encoder--decoder models to `1d--7d` (`24h--168h`) SST forecasting introduces severe multi-day trend drift, damped diurnal amplitudes, and rapid overfitting caused by over-parameterization ($\sim 22.88\text{M}$ parameters) and zero-padded generative decoders. To overcome these bottlenecks, the present study proposes \textbf{TempFormerV2.1}, a lightweight ($\sim 0.55\text{M}$ parameters, $\sim 40\times$ smaller) trend-decomposed patch Transformer. TempFormerV2.1 anchors each input window at its last observed value, decomposes the series into a smooth moving-average trend (extrapolated linearly) and a seasonal residual, encodes overlapping 16-hour patches via Pre-LN RMSNorm, Rotary Position Embeddings (RoPE), Scaled Dot-Product Attention (SDPA), and SwiGLU blocks, and conditions a regularized bottleneck head on future timestamp features under a slope-aware Huber loss (\texttt{SlopeHuberLoss}). Evaluated across three aligned 5-year (`2020--2024`) NOAA NDBC stations (`41004`, `41008`, `41013`) over `1d--7d` horizons, TempFormerV2.1 outperforms the V1 Informer baseline on 100\% of completed pairs in MAE (up to $+22.90\%$) and correlation ($r = 0.9364$--$0.9942$), achieving MAE as low as $0.1870^\circ\text{C}$ (24~h) and $0.5912^\circ\text{C}$ (168~h).
+\end{abstract}
+
+\noindent\textbf{Keywords:} Long-Sequence Time Series Forecasting (LSTSF), Sea Surface Temperature (SST), Trend--Seasonal Decomposition, Patch Transformer, NOAA NDBC, TempFormer.

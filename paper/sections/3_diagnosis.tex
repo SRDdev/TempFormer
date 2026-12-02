@@ -1,0 +1,18 @@
+\section{Problem Diagnosis: Trend Drift and Horizon Degradation in Informer (V1)}
+\label{sec:diagnosis}
+
+Before presenting the TempFormerV2.1 architecture, it is instructive to diagnose why the established V1 Informer-based \emph{Wave-Former} architecture \cite{waveformer_oe,zhou2021informer} degrades on multi-day (`1d--7d`) Sea Surface Temperature (SST) forecasting. Whereas ocean wave heights oscillate around a relatively stationary short-term mean, coastal SST exhibits strong non-stationary multi-day warming/cooling ramps superimposed on 24-hour diurnal solar cycles. Empirical evaluation of V1 on the NOAA NDBC buoys reveals three systematic failure modes:
+
+\begin{enumerate}
+    \item \textbf{Over-Parameterization and Early-Epoch Overfitting:} With $d_{\text{model}} = 512$, $n_{\text{heads}} = 16$, $e_{\text{layers}} = 6$, and a 2-layer generative decoder, V1 contains $22{,}877{,}185$ trainable parameters. When trained on a single buoy's 5-year hourly record ($\sim 30{,}690$ training samples), validation loss typically reaches its minimum within Epochs~1--2 and diverges thereafter, exhibiting a $6\times$--$16\times$ gap between training and test loss.
+    \item \textbf{Multi-Day Mean Lag under Static and Window-Mean Scaling:} Under global \texttt{StandardScaler} normalization, distribution shifts between historical training years (`2020--2023`) and warmer/colder unseen test periods (`2024--2025`) force the model to extrapolate absolute temperature levels. Conversely, standard window-mean Reversible Instance Normalization (RevIN) \cite{kim2022revin} subtracts the 6-day lookback mean; during a cooling front, the lookback mean sits $+0.8^\circ\text{C}$ to $+1.2^\circ\text{C}$ above the current temperature at $t=0$, introducing an immediate vertical bias at the forecast boundary.
+    \item \textbf{Zero-Padded Decoder Dilution Beyond 72~h:} Informer's generative decoder concatenates $L_{\text{label}}$ known tokens with $L_{\text{pred}}$ zero placeholders. As $L_{\text{pred}}$ increases from 24~h to 168~h (7~days), zero-padded tokens dominate decoder self-attention while convolutional max-pooling (\texttt{MaxPool1d}) discards fine-grained temporal resolution, causing MAE at Station~41013 to more than double from $0.4414^\circ\text{C}$ (24~h) to $1.0175^\circ\text{C}$ (120~h).
+\end{enumerate}
+
+\begin{figure}[htbp]
+    \centering
+    % \includegraphics[width=0.9\textwidth]{figures/v1_diagnosis_drift.png}
+    \fbox{\parbox{0.88\textwidth}{\centering\vspace{2.0cm}\textbf{[Placeholder: Fig.~2 --- Diagnostic illustration of V1 horizon degradation (`24h--168h`) and multi-day trend drift at Buoy 41013]}\vspace{2.0cm}}}
+    \caption{Diagnostic comparison illustrating V1 (\emph{Wave-Former}/Informer) multi-day trend drift and horizon error growth on Station~41013.}
+    \label{fig:v1_diagnosis}
+\end{figure}

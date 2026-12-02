@@ -1,0 +1,53 @@
+\section{Methodology: TempFormerV2.1 Architecture}
+\label{sec:methodology}
+
+To eliminate the structural bottlenecks identified in Section~\ref{sec:diagnosis}, \textbf{TempFormerV2.1} replaces the point-wise Informer encoder--decoder with a unified, encoder-only decomposed patch Transformer ($\sim 0.55\text{M}$ parameters). As illustrated in Fig.~\ref{fig:architecture}, the architecture comprises five tightly coupled stages.
+
+\begin{figure}[htbp]
+    \centering
+    % \includegraphics[width=0.95\textwidth]{figures/tempformerv21_architecture.png}
+    \fbox{\parbox{0.92\textwidth}{\centering\vspace{2.5cm}\textbf{[Placeholder: Fig.~3 --- End-to-end TempFormerV2.1 architecture: Last-Value Anchoring $\rightarrow$ MovingAvg Decomposition $\rightarrow$ Linear Trend Head + 16h Patch Modern Encoder $\rightarrow$ Bottleneck Head + Future Time Conditioning]}\vspace{2.5cm}}}
+    \caption{Overall architecture of the proposed TempFormerV2.1 model for `1d--7d` univariate SST forecasting.}
+    \label{fig:architecture}
+\end{figure}
+
+\subsection{Last-Value Anchoring and Per-Window Scaling}
+Given an input lookback window $\mathbf{X} \in \mathbb{R}^{B \times L_{\text{seq}} \times C}$ (where $C=1$ for univariate \texttt{WTMP}), TempFormerV2.1 anchors the entire window at its final observed timestep $\mathbf{x}_{\text{last}} = \mathbf{X}_{:, -1:, :}$ and normalizes by the window standard deviation $\boldsymbol{\sigma}$:
+\begin{equation}
+    \boldsymbol{\sigma} = \sqrt{\operatorname{Var}(\mathbf{X} - \mathbf{x}_{\text{last}}) + \epsilon}, \qquad
+    \mathbf{X}_{\text{norm}} = \frac{\mathbf{X} - \mathbf{x}_{\text{last}}}{\boldsymbol{\sigma}},
+\end{equation}
+with $\epsilon = 10^{-5}$. Because $\mathbf{X}_{\text{norm}}$ is guaranteed to equal $0$ at $t = L_{\text{seq}}-1$, the forecast boundary is continuous at $t=0$, completely eliminating the vertical mean-lag offset observed under window-mean RevIN \cite{zeng2023dlinear}.
+
+\subsection{Moving-Average Trend--Seasonal Decomposition}
+To separate slow synoptic/seasonal warming or cooling ramps from higher-frequency diurnal oscillations, $\mathbf{X}_{\text{norm}}$ is decomposed via a centered moving average (`MovingAvg`, kernel size $k=25$~h) with boundary replication padding:
+\begin{equation}
+    \mathbf{X}_{\text{trend}} = \operatorname{AvgPool1d}_{k=25}(\operatorname{Pad}(\mathbf{X}_{\text{norm}})), \qquad
+    \mathbf{X}_{\text{seas}} = \mathbf{X}_{\text{norm}} - \mathbf{X}_{\text{trend}}.
+\end{equation}
+The smooth trend component is extrapolated directly to the forecast horizon via a lightweight linear projection, $\hat{\mathbf{Y}}_{\text{trend}} = \mathbf{W}_{\text{trend}} \mathbf{X}_{\text{trend}}^\top + \mathbf{b}_{\text{trend}}$, allowing the Transformer encoder to focus exclusively on the stationary seasonal residual $\mathbf{X}_{\text{seas}}$.
+
+\subsection{Subseries Patching and Temporal Embeddings}
+Following PatchTST \cite{nie2023patchtst}, $\mathbf{X}_{\text{seas}}$ is segmented into overlapping patches of length $P=16$~h with stride $S=8$~h (yielding $N_p = \lfloor (L_{\text{seq}} - P)/S \rfloor + 1$ patches; e.g., $N_p = 17$ for $L_{\text{seq}} = 144$~h). Each patch is linearly projected to $d_{\text{model}} = 128$ and summed with patched Global Time Stamp Embeddings ($\mathbf{X}_{\text{mark,enc}}$ encoding hour-of-day, day-of-week, day-of-month, and day-of-year):
+\begin{equation}
+    \mathbf{Z}^{(0)} = \mathbf{W}_p \operatorname{Unfold}_{P,S}(\mathbf{X}_{\text{seas}}) + \mathbf{W}_t \operatorname{Unfold}_{P,S}(\mathbf{X}_{\text{mark,enc}}).
+\end{equation}
+Patching reduces sequence length by $\sim 8\times$ while preserving local warming/cooling slopes.
+
+\subsection{Modernized Pre-LN Encoder Block}
+The patch tokens $\mathbf{Z}^{(0)} \in \mathbb{R}^{B \times N_p \times d_{\text{model}}}$ pass through $e_{\text{layers}} = 3$ Pre-LN Transformer encoder blocks \cite{zhang2019rmsnorm,su2024roformer,shazeer2020glu}:
+\begin{equation}
+    \mathbf{Z}' = \mathbf{Z} + \operatorname{SDPA}_{\text{RoPE}}(\operatorname{RMSNorm}(\mathbf{Z})), \qquad
+    \mathbf{Z}_{\text{out}} = \mathbf{Z}' + \operatorname{SwiGLU}(\operatorname{RMSNorm}(\mathbf{Z}')),
+\end{equation}
+where $\operatorname{RMSNorm}$ stabilizes deep gradients, Rotary Position Embeddings ($\operatorname{RoPE}$) inject relative inter-patch distance directly into query--key dot products, PyTorch's native Scaled Dot-Product Attention ($\operatorname{SDPA}$) replaces stochastic \texttt{ProbAttention}, and $\operatorname{SwiGLU}(\mathbf{u}) = (\operatorname{SiLU}(\mathbf{u}\mathbf{W}_g) \odot \mathbf{u}\mathbf{W}_u)\mathbf{W}_d$ ($d_{\text{ff}}=256$) provides gated nonlinear capacity.
+
+\subsection{Bottleneck Head, Future Conditioning, and \texttt{SlopeHuberLoss}}
+To prevent overfitting when flattening long lookback sequences (such as $L_{\text{seq}}=336$~h), each encoded patch token is first compressed through a bottleneck layer ($d_{\text{model}} \rightarrow 32$) with GELU activation and `head_dropout` ($0.25$) before linear projection to $L_{\text{pred}}$. To sharpen diurnal peaks, future timestamp features $\mathbf{X}_{\text{mark,dec}}$ are passed through a compact 2-layer MLP ($\mathbb{R}^{4} \rightarrow 16 \rightarrow 1$) and added to the normalized prediction before restoring $\boldsymbol{\sigma}$ and $\mathbf{x}_{\text{last}}$:
+\begin{equation}
+    \hat{\mathbf{Y}} = \left(\hat{\mathbf{Y}}_{\text{trend}} + \hat{\mathbf{Y}}_{\text{seas}} + f_{\text{time}}(\mathbf{X}_{\text{mark,dec}})\right) \odot \boldsymbol{\sigma} + \mathbf{x}_{\text{last}}.
+\end{equation}
+Finally, to prevent L1/MSE peak damping, the model is trained with \texttt{SlopeHuberLoss}, combining a tight Huber point loss ($\beta=0.02$) with a first-difference ($dT/dt$) slope penalty ($\lambda=0.5$):
+\begin{equation}
+    \mathcal{L} = \mathcal{L}_{\text{Huber},\,\beta=0.02}(\hat{\mathbf{Y}}, \mathbf{Y}) + 0.5 \, \|\Delta_t \hat{\mathbf{Y}} - \Delta_t \mathbf{Y}\|_1.
+\end{equation}

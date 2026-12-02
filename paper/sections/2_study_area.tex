@@ -1,0 +1,52 @@
+\section{Study Area and Data}
+\label{sec:study_area}
+
+\subsection{Oceanographic Setting of the South Atlantic Bight}
+The present study investigates hourly Sea Surface Temperature (SST, denoted as \texttt{WTMP} in NOAA archives, measured in~$^\circ\text{C}$) forecasting across the South Atlantic Bight (SAB), defined as the continental shelf region extending from Cape Hatteras, North Carolina, to West Palm Beach, Florida \cite{atkinson1985oceanography,bumpus1973circulation}. Bounded to the west by the curved southeastern U.S.\ coastline and to the east by the northward-flowing Gulf Stream along the continental slope, the SAB exhibits pronounced spatial and temporal thermal variability \cite{gula2015gulf,heiderich2020gulf}. Shelf-water temperatures in this region are governed by a coupled balance of surface solar insolation, air--sea heat flux, riverine freshwater discharge, wind-driven coastal upwelling and downwelling, and frontal meanders or eddies shed by the Gulf Stream \cite{castelao2012mesoscale,diiorio2013dynamical}.
+
+Seasonal atmospheric forcing plays a decisive role in shaping SAB thermal regimes \cite{weber1980monthly}. During winter and early spring, frequent extratropical cyclones (nor'easters) generate strong northerly to northeasterly wind fields that drive intense vertical mixing, downwelling-favorable onshore transport, and abrupt surface cooling \cite{allahdadi2019spatial,diiorio2013dynamical}. Conversely, spring and summer months are dominated by persistent southerly to southwesterly winds that promote offshore Ekman transport, coastal upwelling, and episodic cold-water intrusions when the seasonal thermocline barrier is eroded \cite{jpo2006cold_event}. Superimposed on these synoptic and seasonal cycles are strong diurnal solar heating oscillations in shallow shelf waters and multi-year warming trends, making the SAB an ideal testbed for evaluating long-horizon (`1d--7d`) SST forecasting models \cite{fmars2026near_coastal_sst,wei2021lstm}.
+
+\subsection{NOAA NDBC Station Selection and Aligned 5-Year Span}
+Hourly oceanographic and meteorological observations were acquired from the National Oceanic and Atmospheric Administration (NOAA) National Data Buoy Center (NDBC) historical standard meteorological (\texttt{stdmet}) archives (\url{https://www.ndbc.noaa.gov/}). To ensure a rigorous, apples-to-apples comparison across stations without confounding regime shifts, we enforced a strict \textbf{aligned 5-year temporal span} covering January~1, 2020 through December~31, 2024 ($\approx 43{,}848$ hourly timesteps per station), followed by an out-of-sample evaluation on the unseen 2025 calendar year.
+
+Three moored NDBC buoys in the South Atlantic Bight satisfied the complete 5-year (`2020--2024`) continuity criterion with $>92\%$ raw hourly coverage:
+\begin{itemize}
+    \item \textbf{Station 41004 (Edisto, SC):} Deployed at $32.502^\circ\text{N}, 79.099^\circ\text{W}$ approximately 41~nautical miles (NM) southeast of Charleston, South Carolina, in $35.0\text{~m}$ of water. It is a 3-meter foam buoy equipped with a Self-Contained Ocean Observations Payload (SCOOP), measuring sea temperature at $1.5\text{~m}$ below the waterline. Situated on the mid-to-outer shelf, Station~41004 regularly captures both shelf-break Gulf Stream intrusions and wind-driven upwelling events \cite{jpo2006cold_event}.
+    \item \textbf{Station 41008 (Grays Reef, GA):} Deployed at $31.400^\circ\text{N}, 80.866^\circ\text{W}$ approximately 40~NM southeast of Savannah, Georgia, within the Grays Reef National Marine Sanctuary on the inner-to-mid continental shelf ($\sim 20.0\text{~m}$ isobath). Because of its shallower water column and proximity to coastal estuaries, Station~41008 exhibits strong tidal-to-diurnal thermal sensitivity and responds rapidly to alongshore wind forcing \cite{diiorio2013dynamical,jpo2006cold_event}.
+    \item \textbf{Station 41013 (Frying Pan Shoals, NC):} Deployed at $33.436^\circ\text{N}, 77.764^\circ\text{W}$ near Frying Pan Shoals off Cape Fear, North Carolina, in $30.8\text{~m}$ of water. It is a 3-meter discus buoy with a SCOOP payload measuring sea temperature at $2.0\text{~m}$ below the waterline. Located near the northern SAB transition toward Cape Hatteras, Station~41013 experiences pronounced winter nor'easters, complex shoal bathymetry, and frequent Gulf Stream frontal interactions \cite{mcninch2004cape_fear,allahdadi2019spatial,namdnet2026}.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Geographic metadata and 5-year (\texttt{2020--2024}) hourly \texttt{WTMP} dataset summary for the aligned NOAA NDBC stations.}
+\label{tab:station_metadata}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccccc}
+\hline
+\textbf{Buoy ID} & \textbf{Location Name} & \textbf{Coordinates} & \textbf{Water Depth} & \textbf{Span} & \textbf{Hourly Rows} & \textbf{Missing (\%)} & \textbf{WTMP Range ($^\circ\text{C}$)} & \textbf{Mean ($^\circ\text{C}$)} \\
+\hline
+41004 & Edisto, SC & $32.502^\circ\text{N}, 79.099^\circ\text{W}$ & 35.0~m & 2020--2024 & 43,848 & 3,502 (7.99\%) & 14.77 -- 31.20 & 24.41 \\
+41008 & Grays Reef, GA & $31.400^\circ\text{N}, 80.866^\circ\text{W}$ & $\sim$20.0~m & 2020--2024 & 43,849 & 508 (1.16\%) & 11.70 -- 32.10 & 22.12 \\
+41013 & Frying Pan Shoals, NC & $33.436^\circ\text{N}, 77.764^\circ\text{W}$ & 30.8~m & 2020--2024 & 43,848 & 229 (0.52\%) & 10.40 -- 30.92 & 23.40 \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    % \includegraphics[width=0.85\textwidth]{figures/study_area_map.png}
+    \fbox{\parbox{0.85\textwidth}{\centering\vspace{2.5cm}\textbf{[Placeholder: Fig.~1 --- Geographic locations of NOAA NDBC buoys 41004, 41008, and 41013 along the U.S. South Atlantic Bight]}\vspace{2.5cm}}}
+    \caption{Geographic distribution of the three aligned NOAA NDBC buoy stations (41004, 41008, and 41013) used in the present study.}
+    \label{fig:study_area}
+\end{figure}
+
+\textbf{Dataset Alignment and Transparency Note:} During preliminary data auditing, two Gulf of Mexico stations originally considered in earlier prototypes---Buoy~42036 (West Tampa, FL) and Buoy~42039 (Pensacola, FL)---were found to contain truncated historical archives spanning only `2021--2023` ($21{,}318$ rows) and `2019--2022` ($26{,}849$ rows), respectively. Rather than mixing heterogeneous 2--3~year and 5-year regimes, both stations were excluded from the primary aligned `1d--7d` benchmark, which is conducted strictly on the three verified `2020--2024` stations summarized in Table~\ref{tab:station_metadata}.
+
+\subsection{Data Quality Control and Preprocessing}
+Raw NDBC \texttt{stdmet} annual archives (\texttt{<station>h<year>.txt.gz}) were programmatically ingested and subjected to a standardized quality-control pipeline:
+\begin{enumerate}
+    \item \textbf{Sentinel and Physical Outlier Filtering:} NDBC encodes missing sensor readings using sentinel tokens (\texttt{MM}, \texttt{99.0}, \texttt{999.0}, \texttt{9999.0}). All sentinel values as well as physically implausible sea surface temperatures ($\texttt{WTMP} \ge 99.0^\circ\text{C}$ or $\texttt{WTMP} \le -5.0^\circ\text{C}$) were masked as \texttt{NaN}.
+    \item \textbf{Uniform Hourly Resampling and Gap Imputation:} Observations were indexed by UTC timestamp and resampled onto a uniform 1-hour grid (\texttt{1h} mean). Isolated missing hours caused by sensor maintenance or telemetry dropouts ($0.52\%$ at 41013, $1.16\%$ at 41008, and $7.99\%$ at 41004) were imputed via linear temporal interpolation, with leading/trailing boundary gaps filled via backward/forward fill.
+    \item \textbf{Chronological Splitting and Zero-Leakage Normalization:} Each 5-year series was partitioned chronologically into $70\%$ training ($\sim 30{,}690$~h, roughly 3.5~years), $10\%$ validation ($\sim 4{,}385$~h, 0.5~years), and $20\%$ testing ($\sim 8{,}770$~h, 1.0~year). To prevent data leakage, standardization (\texttt{StandardScaler}) parameters ($\mu_{\text{train}}, \sigma_{\text{train}}$) were computed exclusively on the training split and applied to validation, testing, and 2025 out-of-sample evaluation splits.
+\end{enumerate}

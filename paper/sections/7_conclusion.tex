@@ -1,0 +1,9 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+The present study introduced \textbf{TempFormerV2.1}, a lightweight ($\sim 0.55\text{M}$ parameters), trend-decomposed patch Transformer for univariate long-horizon (`1d--7d`, `24h--168h`) Sea Surface Temperature (\texttt{WTMP}) forecasting. By systematically diagnosing the Informer-based \emph{Wave-Former} (V1, $22.88\text{M}$ parameters) baseline, we showed that point-wise tokenization, zero-padded generative decoding, and static or window-mean normalization cause rapid overfitting and persistent multi-day trend drift. TempFormerV2.1 resolves these issues through last-value anchoring, moving-average trend--seasonal decomposition, overlapping 16-hour patching, Pre-LN \texttt{RMSNorm} + \texttt{RoPE} + \texttt{SDPA} + \texttt{SwiGLU} encoder blocks, future timestamp conditioning, and \texttt{SlopeHuberLoss}.
+
+Across 19 paired evaluations spanning three aligned 5-year (`2020--2024`) NOAA NDBC buoys (`41004`, `41008`, `41013`), TempFormerV2.1 outperformed V1 on $100\%$ of pairs in MAE (average gain $+11.61\%$, up to $+22.90\%$ at Buoy~41013 72~h) and correlation ($r = 0.9364$--$0.9942$), while reducing trainable parameters by $\sim 40\times$. Because the pipeline requires no manual wavelet decomposition and executes inference in milliseconds in pure Python, it is directly suited for real-time operational deployment and MATLAB/coastal-engineering integration. Future work will extend TempFormerV2.1 to incorporate exogenous atmospheric drivers (`ATMP`, `WSPD`) and probabilistic quantile forecasting for extreme marine heatwave and storm-cooling events.
+
+\section*{Acknowledgement}
+The authors gratefully acknowledge the National Oceanic and Atmospheric Administration (NOAA) National Data Buoy Center (NDBC, \url{https://www.ndbc.noaa.gov/}) for providing open-access historical and real-time meteorological and oceanographic buoy observations. Present work has no funding from any organizations.
